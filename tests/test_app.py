@@ -1,0 +1,149 @@
+import hashlib
+import hmac
+import json
+import time
+from urllib.parse import urlencode
+
+import pytest
+
+import store as store_module
+from api import create_app
+from auth import AuthError, validate_init_data
+
+TOKEN = "123456:test-token"
+LIST = "ab" * 16
+
+
+def sign(token=TOKEN, **fields):
+    fields = {"auth_date": str(int(time.time())), "user": json.dumps({"id": 42}),
+              "query_id": "AA+b c", "signature": "x"} | fields
+    check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    fields["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+
+class MemoryStore:
+    def __init__(self):
+        self.versions, self.items = {}, {}
+
+    def list_version(self, list_id):
+        return self.versions.get(list_id, 0)
+
+    def list_items(self, list_id):
+        return sorted((i for i in self.items.values() if i["list_id"] == list_id),
+                      key=lambda i: i["id"])
+
+    def _bump(self, list_id):
+        self.versions[list_id] = self.list_version(list_id) + 1
+
+    def add_item(self, item):
+        if len(self.list_items(item["list_id"])) >= store_module.MAX_ITEMS:
+            raise store_module.ListFull
+        self.items[item["id"]] = item
+        self._bump(item["list_id"])
+
+    def patch_item(self, item_id, changes):
+        if item_id not in self.items:
+            raise store_module.NotFound
+        self.items[item_id] = self.items[item_id] | changes
+        self._bump(self.items[item_id]["list_id"])
+        return self.items[item_id]
+
+    def delete_item(self, item_id, now):
+        if item_id not in self.items:
+            raise store_module.NotFound
+        self._bump(self.items.pop(item_id)["list_id"])
+
+
+@pytest.fixture
+def client():
+    return create_app(MemoryStore(), TOKEN).test_client()
+
+
+@pytest.fixture
+def auth():
+    return {"Authorization": "tma " + sign()}
+
+
+# --- auth ---
+
+def check(init_data, now=None):
+    return validate_init_data(init_data, TOKEN, 3600, now or time.time())
+
+
+def test_valid():
+    assert check(sign()) == 42
+
+
+@pytest.mark.parametrize("bad", [
+    "", "garbage", "hash=", "a=1&hash=é",
+    sign(token="999:other"),
+    sign() + "&extra=1",
+    sign() + "&auth_date=1",
+    sign().replace("42", "43"),
+    sign(user=""), sign(user="[]"), sign(user='{"id":"42"}'), sign(user='{"id":true}'),
+    sign(auth_date="x"),
+])
+def test_invalid(bad):
+    with pytest.raises(AuthError):
+        check(bad)
+
+
+@pytest.mark.parametrize("offset", [-3700, 400])
+def test_stale_or_future(offset):
+    with pytest.raises(AuthError, match="stale"):
+        check(sign(auth_date=str(int(time.time()) + offset)))
+
+
+# --- API ---
+
+@pytest.mark.parametrize("method,path", [
+    ("get", f"/lists/{LIST}"), ("post", f"/lists/{LIST}/items"),
+    ("patch", "/items/" + "0" * 28), ("delete", "/items/" + "0" * 28),
+])
+def test_auth_required(client, method, path):
+    assert getattr(client, method)(path).status_code == 401
+    r = getattr(client, method)(path, headers={"Authorization": "tma a=b&hash=00"})
+    assert r.status_code == 401
+
+
+def test_crud(client, auth):
+    url = f"/lists/{LIST}"
+    assert client.get(url, headers=auth).json == {"id": LIST, "version": 0, "items": []}
+
+    r = client.post(url + "/items", json={"text": "  milk "}, headers=auth)
+    assert r.status_code == 201
+    item = r.json
+    assert (item["text"], item["done"], item["updated_by"]) == ("milk", False, 42)
+    time.sleep(0.002)
+    client.post(url + "/items", json={"text": "eggs"}, headers=auth)
+
+    got = client.get(url, headers=auth).json
+    assert [i["text"] for i in got["items"]] == ["milk", "eggs"]
+    assert client.get(f"{url}?since={got['version']}", headers=auth).status_code == 204
+
+    r = client.patch(f"/items/{item['id']}", json={"done": True}, headers=auth)
+    assert r.json["done"] is True
+    assert client.get(f"{url}?since={got['version']}", headers=auth).status_code == 200
+
+    assert client.delete(f"/items/{item['id']}", headers=auth).status_code == 204
+    assert client.delete(f"/items/{item['id']}", headers=auth).status_code == 404
+    assert [i["text"] for i in client.get(url, headers=auth).json["items"]] == ["eggs"]
+
+
+def test_validation(client, auth):
+    post = lambda body: client.post(f"/lists/{LIST}/items", json=body, headers=auth).status_code
+    assert post({"text": " "}) == post({"text": "x" * 501}) == post({"text": 5}) == 400
+    assert post([]) == 400
+    assert post({"text": "x" * 9000}) in (400, 413)
+    assert client.get("/lists/nope", headers=auth).status_code == 404
+    path = "/items/" + "0" * 28
+    for body in ({}, {"done": "yes"}, {"list_id": "x"}):
+        assert client.patch(path, json=body, headers=auth).status_code == 400
+
+
+def test_list_full(client, auth, monkeypatch):
+    monkeypatch.setattr(store_module, "MAX_ITEMS", 1)
+    post = lambda: client.post(f"/lists/{LIST}/items", json={"text": "x"}, headers=auth)
+    assert (post().status_code, post().status_code) == (201, 409)

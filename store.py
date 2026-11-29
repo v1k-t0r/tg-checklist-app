@@ -1,0 +1,111 @@
+"""Firestore storage.
+
+lists/{id}: id, version, item_count, updated_at
+items/{id}: id, list_id, text, done, updated_by, updated_at
+
+Each change to a list's items bumps lists.version in the same transaction, so
+an unchanged poll costs one document read instead of one per item.
+"""
+
+import threading
+
+from google.cloud import firestore
+from google.cloud.firestore_v1.base_query import FieldFilter
+
+MAX_ITEMS = 200
+
+
+class NotFound(Exception):
+    pass
+
+
+class ListFull(Exception):
+    pass
+
+
+class FirestoreStore:
+    def __init__(self, client=None):
+        self.db = client or firestore.Client()
+        # Threads writing to the same list would otherwise collide and exhaust
+        # Firestore's 5 transaction attempts. This only avoids contention within
+        # the one instance; the transactions are what keep the data correct.
+        self._write_lock = threading.Lock()
+
+    def _run(self, txn):
+        with self._write_lock:
+            return txn(self.db.transaction())
+
+    def _list(self, list_id):
+        return self.db.collection("lists").document(list_id)
+
+    def _item(self, item_id):
+        return self.db.collection("items").document(item_id)
+
+    def list_version(self, list_id):
+        """0 for a list nobody has added to yet."""
+        doc = self._list(list_id).get()
+        return doc.get("version") if doc.exists else 0
+
+    def list_items(self, list_id):
+        query = self.db.collection("items").where(
+            filter=FieldFilter("list_id", "==", list_id)
+        )
+        # Item ids are time-prefixed, so id order is creation order.
+        return sorted((d.to_dict() for d in query.stream()), key=lambda i: i["id"])
+
+    def add_item(self, item):
+        """Create the item, and its list if this is the first one."""
+        ref = self._list(item["list_id"])
+
+        @firestore.transactional
+        def txn(tx):
+            doc = ref.get(transaction=tx)
+            lst = doc.to_dict() if doc.exists else {"version": 0, "item_count": 0}
+            if lst["item_count"] >= MAX_ITEMS:
+                raise ListFull
+            tx.set(ref, {
+                "id": item["list_id"],
+                "version": lst["version"] + 1,
+                "item_count": lst["item_count"] + 1,
+                "updated_at": item["updated_at"],
+            })
+            tx.create(self._item(item["id"]), item)
+
+        self._run(txn)
+
+    def patch_item(self, item_id, changes):
+        ref = self._item(item_id)
+
+        @firestore.transactional
+        def txn(tx):
+            item = self._get(ref, tx) | changes
+            tx.update(ref, changes)
+            self._bump(tx, item["list_id"], changes["updated_at"])
+            return item
+
+        return self._run(txn)
+
+    def delete_item(self, item_id, now):
+        ref = self._item(item_id)
+
+        @firestore.transactional
+        def txn(tx):
+            item = self._get(ref, tx)
+            tx.delete(ref)
+            self._bump(tx, item["list_id"], now, count=-1)
+
+        self._run(txn)
+
+    @staticmethod
+    def _get(ref, tx):
+        doc = ref.get(transaction=tx)
+        if not doc.exists:
+            raise NotFound
+        return doc.to_dict()
+
+    def _bump(self, tx, list_id, now, count=0):
+        tx.update(self._list(list_id), {
+            "version": firestore.Increment(1),
+            "item_count": firestore.Increment(count),
+            "updated_at": now,
+        })

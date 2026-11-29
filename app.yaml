@@ -1,0 +1,33 @@
+runtime: python313
+instance_class: F1
+# One worker: there is one small instance, and the work is all I/O.
+entrypoint: gunicorn -b :$PORT -w 1 --threads 8 main:app
+
+automatic_scaling:
+  min_instances: 1
+  max_instances: 1
+
+# min_instances only works reliably with warmup requests enabled.
+inbound_services:
+  - warmup
+
+env_variables:
+  # Secret Manager secret holding the bot token (same project, latest version).
+  # Don't put BOT_TOKEN itself here: this file is meant to be committed.
+  BOT_TOKEN_SECRET: bot-token
+  AUTH_MAX_AGE_SECONDS: "86400"
+
+handlers:
+  # Served by Google's static frontends, never by the instance.
+  - url: /
+    static_files: static/index.html
+    upload: static/index\.html
+    expiration: 1m
+    secure: always
+
+  - url: /(lists|items)/.*
+    script: auto
+    secure: always
+
+  - url: /_ah/warmup
+    script: auto

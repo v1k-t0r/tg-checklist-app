@@ -1,0 +1,140 @@
+import os
+import re
+import secrets
+import time
+from datetime import datetime, timezone
+
+from flask import Flask, abort, g, jsonify, request
+from werkzeug.exceptions import HTTPException
+
+from auth import AuthError, validate_init_data
+from store import ListFull, NotFound
+
+MAX_TEXT = 500
+# The client generates list ids (128 random bits, hex). Knowing the id is what
+# grants access to a list, so ids must stay unguessable.
+LIST_ID = re.compile(r"[0-9a-f]{32}")
+ITEM_ID = re.compile(r"[0-9a-f]{28}")
+
+
+def create_app(store, bot_token, max_age=86400):
+    app = Flask(__name__, static_folder=None)
+    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
+
+    @app.before_request
+    def authenticate():
+        if not request.path.startswith(("/lists/", "/items/")):
+            return
+        scheme, _, init_data = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "tma":
+            abort(401, "missing init data")
+        try:
+            g.user_id = validate_init_data(init_data, bot_token, max_age, time.time())
+        except AuthError as e:
+            abort(401, str(e))
+
+    @app.after_request
+    def no_store(resp):
+        resp.headers.setdefault("Cache-Control", "no-store")
+        return resp
+
+    @app.errorhandler(HTTPException)
+    def http_error(e):
+        return jsonify(error=e.description), e.code
+
+    @app.errorhandler(NotFound)
+    def not_found(_):
+        return jsonify(error="not found"), 404
+
+    @app.errorhandler(ListFull)
+    def list_full(_):
+        return jsonify(error="list is full"), 409
+
+    @app.get("/lists/<list_id>")
+    def get_list(list_id):
+        """204 if ?since=<version> is current. An unused id reads as empty."""
+        check_id(LIST_ID, list_id)
+        # Read the version before the items: if a write lands in between, the
+        # client holds an old version and simply refetches on its next poll.
+        version = store.list_version(list_id)
+        if request.args.get("since") == str(version):
+            return "", 204
+        items = store.list_items(list_id) if version else []
+        return jsonify(id=list_id, version=version, items=[to_json(i) for i in items])
+
+    @app.post("/lists/<list_id>/items")
+    def add_item(list_id):
+        check_id(LIST_ID, list_id)
+        now = utcnow()
+        item = {
+            "id": f"{int(now.timestamp() * 1000):012x}{secrets.token_hex(8)}",
+            "list_id": list_id,
+            "text": clean_text(json_body().get("text")),
+            "done": False,
+            "updated_by": g.user_id,
+            "updated_at": now,
+        }
+        store.add_item(item)
+        return jsonify(to_json(item)), 201
+
+    @app.patch("/items/<item_id>")
+    def patch_item(item_id):
+        check_id(ITEM_ID, item_id)
+        body = json_body()
+        changes = {}
+        if "text" in body:
+            changes["text"] = clean_text(body["text"])
+        if "done" in body:
+            if not isinstance(body["done"], bool):
+                abort(400, "done must be a boolean")
+            changes["done"] = body["done"]
+        if not changes:
+            abort(400, "nothing to update")
+        changes |= {"updated_by": g.user_id, "updated_at": utcnow()}
+        return jsonify(to_json(store.patch_item(item_id, changes)))
+
+    @app.delete("/items/<item_id>")
+    def delete_item(item_id):
+        check_id(ITEM_ID, item_id)
+        store.delete_item(item_id, utcnow())
+        return "", 204
+
+    @app.get("/_ah/warmup")
+    def warmup():
+        return ""
+
+    if not os.environ.get("GAE_ENV"):
+        # In production app.yaml's static handler serves this.
+        @app.get("/")
+        def index():
+            with open(os.path.join(app.root_path, "static", "index.html")) as f:
+                return f.read()
+
+    return app
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def check_id(pattern, value):
+    if not pattern.fullmatch(value):
+        abort(404, "not found")
+
+
+def json_body():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        abort(400, "invalid JSON body")
+    return body
+
+
+def clean_text(text):
+    text = text.strip() if isinstance(text, str) else ""
+    if not 1 <= len(text) <= MAX_TEXT:
+        abort(400, f"text must be 1-{MAX_TEXT} characters")
+    return text
+
+
+def to_json(item):
+    return item | {"updated_at": item["updated_at"].isoformat()}

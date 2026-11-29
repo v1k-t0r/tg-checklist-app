@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Checklist</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-secondary-bg-color, #efeff4);
+    --card: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #fff));
+    --text: var(--tg-theme-text-color, #000);
+    --hint: var(--tg-theme-hint-color, #8e8e93);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --on-accent: var(--tg-theme-button-text-color, #fff);
+    --danger: var(--tg-theme-destructive-text-color, #d9342b);
+    --line: color-mix(in srgb, var(--hint) 25%, transparent);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--bg);
+         color: var(--text); font: 16px/1.35 system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 22px; }
+  button, input { font: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; }
+  .primary { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 9px 16px; font-weight: 600; }
+  form { display: flex; gap: 8px; margin-bottom: 12px; }
+  form input { flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  form input::placeholder { color: var(--hint); }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 12px; overflow: hidden; }
+  li { display: flex; align-items: center; min-height: 48px; }
+  li + li { border-top: 1px solid var(--line); }
+  li label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0 12px 14px; cursor: pointer; }
+  li input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+  li span { min-width: 0; overflow-wrap: anywhere; }
+  li.done span { color: var(--hint); text-decoration: line-through; }
+  li button { flex: none; width: 48px; align-self: stretch; color: var(--hint); font-size: 20px; }
+  .bone { flex: 1; height: 14px; margin: 0 14px; border-radius: 7px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
+  li:nth-child(2) .bone { margin-right: 35%; }
+  li:nth-child(3) .bone { margin-right: 20%; }
+  @keyframes pulse { 50% { opacity: .4; } }
+  @media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
+  #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
+  #status { color: var(--danger); }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Checklist</h1><button id="share" class="primary" type="button">Share</button></header>
+  <form id="form">
+    <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" autocomplete="off" enterkeyhint="done">
+    <button class="primary">Add</button>
+  </form>
+  <p id="status" role="status" hidden></p>
+  <ul id="list" aria-busy="true">
+    <li><div class="bone"></div></li><li><div class="bone"></div></li><li><div class="bone"></div></li>
+  </ul>
+  <p id="empty" hidden>Nothing here yet. Add the first item.</p>
+</main>
+<script>
+  // Set these to your bot's username and the app short name from /newapp.
+  const BOT = 'YOUR_BOT';
+  const APP = 'YOUR_APP';
+  const POLL_MS = 5000;
+
+  const tg = window.Telegram?.WebApp;
+  const $ = id => document.getElementById(id);
+  let listId, items = [], version = null;
+  let pending = 0;   // mutations in flight
+  let epoch = 0;     // bumped by each mutation; outdates polls already in flight
+  let timer, polling = false, stopped = false;
+
+  function newId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function resolveListId() {
+    const param = tg.initDataUnsafe.start_param;
+    if (param) return /^[0-9a-f]{32}$/.test(param) ? param : null;
+    // A new list gets its id here and is stored when its first item is added.
+    // sessionStorage keeps it across "Reload page".
+    let id;
+    try { id = sessionStorage.getItem('listId'); } catch {}
+    id ||= newId();
+    try { sessionStorage.setItem('listId', id); } catch {}
+    return id;
+  }
+
+  function showStatus(msg) { $('status').textContent = msg || ''; $('status').hidden = !msg; }
+
+  function fatal(msg) {
+    stopped = true;
+    clearTimeout(timer);
+    showStatus(msg);
+    $('list').hidden = $('form').hidden = $('share').hidden = true;
+    $('empty').hidden = true;
+  }
+
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: { Authorization: 'tma ' + tg.initData, ...(body && { 'Content-Type': 'application/json' }) },
+      body: body && JSON.stringify(body),
+    });
+    if (res.status === 204) return null;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 401) fatal('Your session has expired. Close and reopen the app.');
+      throw Object.assign(new Error(data.error || 'request failed'), { status: res.status });
+    }
+    return data;
+  }
+
+  function render() {
+    const ul = $('list');
+    ul.removeAttribute('aria-busy');
+    ul.replaceChildren(...items.map(item => {
+      const li = document.createElement('li');
+      li.className = item.done ? 'done' : '';
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = item.done;
+      box.disabled = !!item.saving;
+      box.onchange = () => toggle(item, box.checked);
+      const span = document.createElement('span');
+      span.textContent = item.text;
+      label.append(box, span);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = '×';
+      del.disabled = !!item.saving;
+      del.setAttribute('aria-label', 'Delete ' + item.text);
+      del.onclick = () => remove(item);
+      li.append(label, del);
+      return li;
+    }));
+    ul.hidden = !items.length;
+    $('empty').hidden = !!items.length;
+  }
+
+  // Applies an optimistic change, then syncs with the server either way.
+  async function mutate(change, request) {
+    epoch++;
+    pending++;
+    change();
+    render();
+    try {
+      await request();
+      showStatus('');
+    } catch (e) {
+      version = null; // force a full refetch, undoing the optimistic change
+      // 404 on an item: someone else already deleted it.
+      if (!stopped && e.status !== 404) {
+        showStatus(e.status === 409 ? 'This list is full.' : "Couldn't save that change.");
+        tg.HapticFeedback?.notificationOccurred('error');
+      }
+      return false;
+    } finally {
+      pending--;
+      if (!pending) poll();
+    }
+    return true;
+  }
+
+  function toggle(item, done) {
+    tg.HapticFeedback?.impactOccurred('light');
+    mutate(() => { items = items.map(i => i.id === item.id ? { ...i, done } : i); },
+           () => api('PATCH', '/items/' + item.id, { done }));
+  }
+
+  function remove(item) {
+    mutate(() => { items = items.filter(i => i.id !== item.id); },
+           () => api('DELETE', '/items/' + item.id));
+  }
+
+  async function add(text) {
+    const ok = await mutate(
+      () => { items = [...items, { id: 'tmp-' + newId(), text, done: false, saving: true }]; },
+      () => api('POST', `/lists/${listId}/items`, { text }));
+    if (!ok && !stopped && !$('text').value) $('text').value = text;
+  }
+
+  // Telegram can minimize the app without hiding the document (isActive, Bot API 8.0+).
+  const visible = () => !document.hidden && tg.isActive !== false;
+
+  async function poll() {
+    clearTimeout(timer);
+    if (stopped || polling || pending || !visible()) return; // mutate() polls when it finishes
+    polling = true;
+    const started = epoch;
+    let again = false;
+    try {
+      const data = await api('GET', `/lists/${listId}` + (version === null ? '' : `?since=${version}`));
+      // Drop results that may predate a local change.
+      if (started !== epoch) {
+        again = !pending;
+      } else {
+        if (data) {
+          version = data.version;
+          items = data.items;
+          render();
+        }
+        if ($('status').dataset.offline) { delete $('status').dataset.offline; showStatus(''); }
+      }
+    } catch (e) {
+      if (!stopped) {
+        $('status').dataset.offline = '1';
+        showStatus("Can't reach the server. Retrying…");
+      }
+    } finally {
+      polling = false;
+    }
+    if (!stopped) timer = setTimeout(poll, again ? 0 : POLL_MS);
+  }
+
+  function share() {
+    if (BOT === 'YOUR_BOT' || APP === 'YOUR_APP') {
+      tg.showAlert('Set BOT and APP in static/index.html to enable sharing.');
+      return;
+    }
+    const link = `https://t.me/${BOT}/${APP}?startapp=${listId}`;
+    tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) +
+                        '&text=' + encodeURIComponent('Join my checklist'));
+  }
+
+  function start() {
+    if (!tg?.initData) return fatal('Open this app from Telegram.');
+    tg.ready();
+    tg.expand();
+    listId = resolveListId();
+    if (!listId) return fatal('This checklist link is not valid.');
+    $('share').onclick = share;
+    $('form').onsubmit = e => {
+      e.preventDefault();
+      const text = $('text').value.trim();
+      if (!text) return;
+      $('text').value = '';
+      add(text);
+    };
+    document.addEventListener('visibilitychange', poll);
+    tg.onEvent('activated', poll);
+    tg.onEvent('deactivated', poll);
+    poll();
+  }
+  start();
+</script>
+</body>
+</html>

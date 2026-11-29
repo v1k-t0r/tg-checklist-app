@@ -1,0 +1,142 @@
+"""Runs against the Firestore emulator; skipped unless FIRESTORE_EMULATOR_HOST is set."""
+
+import os
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from google.cloud import firestore
+
+import store as store_module
+from api import create_app
+from store import FirestoreStore, ListFull, NotFound
+from test_app import TOKEN, sign, test_crud
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("FIRESTORE_EMULATOR_HOST"), reason="needs the Firestore emulator"
+)
+
+NOW = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def store():
+    # A fresh project is a fresh database on the emulator.
+    return FirestoreStore(firestore.Client(project="test-" + secrets.token_hex(6)))
+
+
+# Overrides for the imported test_crud.
+@pytest.fixture
+def client(store):
+    return create_app(store, TOKEN).test_client()
+
+
+@pytest.fixture
+def auth():
+    return {"Authorization": "tma " + sign()}
+
+
+def new_item(list_id="L", item_id=None, text="milk"):
+    return {"id": item_id or secrets.token_hex(14), "list_id": list_id, "text": text,
+            "done": False, "updated_by": 42, "updated_at": NOW}
+
+
+def meta(store, list_id="L"):
+    return store.db.collection("lists").document(list_id).get().to_dict()
+
+
+def test_missing_list(store):
+    assert store.list_version("L") == 0
+    assert store.list_items("L") == []
+
+
+def test_add_creates_list_and_round_trips(store):
+    item = new_item()
+    store.add_item(item)
+    assert store.list_items("L") == [item]
+    assert meta(store) == {"id": "L", "version": 1, "item_count": 1, "updated_at": NOW}
+
+
+def test_order_and_isolation(store):
+    for item_id in ("c", "a", "b"):
+        store.add_item(new_item(item_id=item_id))
+    store.add_item(new_item(list_id="other", item_id="z"))
+    assert [i["id"] for i in store.list_items("L")] == ["a", "b", "c"]
+    assert store.list_version("L") == 3
+    assert store.list_version("other") == 1
+
+
+def test_patch(store):
+    item = new_item(item_id="i")
+    store.add_item(item)
+    later = NOW + timedelta(seconds=1)
+    changes = {"done": True, "updated_by": 7, "updated_at": later}
+    assert store.patch_item("i", changes) == item | changes
+    assert store.list_items("L") == [item | changes]
+    assert meta(store) == {"id": "L", "version": 2, "item_count": 1, "updated_at": later}
+
+
+def test_delete(store):
+    store.add_item(new_item(item_id="i"))
+    store.delete_item("i", NOW)
+    assert store.list_items("L") == []
+    assert (meta(store)["version"], meta(store)["item_count"]) == (2, 0)
+
+
+def test_missing_item(store):
+    with pytest.raises(NotFound):
+        store.patch_item("nope", {"done": True, "updated_at": NOW})
+    with pytest.raises(NotFound):
+        store.delete_item("nope", NOW)
+    assert meta(store) is None
+
+
+def test_list_full(store, monkeypatch):
+    monkeypatch.setattr(store_module, "MAX_ITEMS", 1)
+    store.add_item(new_item(item_id="a"))
+    with pytest.raises(ListFull):
+        store.add_item(new_item())
+    assert meta(store)["version"] == 1
+    store.delete_item("a", NOW)
+    store.add_item(new_item())
+
+
+def run_concurrently(fn, args):
+    def call(arg):
+        try:
+            return fn(arg)
+        except Exception as e:
+            return e
+    with ThreadPoolExecutor(len(args)) as pool:
+        return list(pool.map(call, args))
+
+
+def test_concurrent_adds(store):
+    results = run_concurrently(store.add_item, [new_item() for _ in range(8)])
+    assert results == [None] * 8
+    assert (meta(store)["version"], meta(store)["item_count"]) == (8, 8)
+    assert len(store.list_items("L")) == 8
+
+
+def test_concurrent_adds_respect_limit(store, monkeypatch):
+    monkeypatch.setattr(store_module, "MAX_ITEMS", 2)
+    results = run_concurrently(store.add_item, [new_item() for _ in range(4)])
+    assert sorted(type(r).__name__ for r in results) == ["ListFull"] * 2 + ["NoneType"] * 2
+    assert len(store.list_items("L")) == 2
+
+
+def test_concurrent_delete_counts_once(store):
+    store.add_item(new_item(item_id="i"))
+    store.add_item(new_item(item_id="j"))
+    results = run_concurrently(lambda _: store.delete_item("i", NOW), range(3))
+    assert sorted(type(r).__name__ for r in results) == ["NoneType", "NotFound", "NotFound"]
+    assert meta(store)["item_count"] == 1
+
+
+def test_transactions_hold_across_processes(store):
+    # Two stores don't share a lock, like two instances during a deploy.
+    other = FirestoreStore(store.db)
+    results = run_concurrently(lambda s: s.add_item(new_item()), [store, other])
+    assert results == [None] * 2
+    assert (meta(store)["version"], meta(store)["item_count"]) == (2, 2)
