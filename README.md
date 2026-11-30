@@ -18,29 +18,52 @@ new list; **Share** sends `https://t.me/<bot>/<app>?startapp=<listId>`.
 
 ## 2. Set up Google Cloud (once)
 
-Requires the [gcloud CLI](https://cloud.google.com/sdk/docs/install) and a project with billing.
+Requires the [gcloud CLI](https://cloud.google.com/sdk/docs/install),
+[Terraform](https://developer.hashicorp.com/terraform/install), a project with billing,
+and permission to create budgets on its billing account.
+
+`terraform/` creates the App Engine application, Firestore database, bot token secret,
+service account roles and budget alert. It does not deploy the app or hold the token.
 
 ```sh
-export PROJECT_ID=your-project REGION=europe-west   # the App Engine region is permanent
+export PROJECT_ID=your-project
+gcloud auth login
+gcloud auth application-default login
 gcloud config set project $PROJECT_ID
+# Terraform needs these before it can enable the rest
+gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com \
+  storage.googleapis.com
 
-gcloud services enable appengine.googleapis.com cloudbuild.googleapis.com \
-  firestore.googleapis.com secretmanager.googleapis.com
-gcloud app create --region=$REGION
-gcloud firestore databases create --location=eur3 --type=firestore-native   # near $REGION; permanent
+# Bucket for the Terraform state, in a US region covered by the free tier;
+# versioning allows recovering an older state
+gcloud storage buckets create gs://$PROJECT_ID-tfstate --location=us-central1 \
+  --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update gs://$PROJECT_ID-tfstate --versioning
+
+cd terraform
+cp terraform.tfvars.example terraform.tfvars    # edit it; the two locations are permanent
+terraform init -backend-config="bucket=$PROJECT_ID-tfstate"
+terraform plan -out=setup.tfplan                # review, then
+terraform apply setup.tfplan
 
 # Bot token: the prompt keeps it out of your shell history
 read -rs BOT_TOKEN && printf %s "$BOT_TOKEN" | \
-  gcloud secrets create bot-token --data-file=- ; unset BOT_TOKEN
-
-SA=$PROJECT_ID@appspot.gserviceaccount.com
-gcloud secrets add-iam-policy-binding bot-token \
-  --member=serviceAccount:$SA --role=roles/secretmanager.secretAccessor
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-  --member=serviceAccount:$SA --role=roles/datastore.user
+  gcloud secrets versions add bot-token --data-file=- ; unset BOT_TOKEN
+cd ..
 ```
 
-Set up the budget alert below before deploying.
+If the project already has an App Engine app or a default Firestore database, import them
+before `plan`, with the locations in `terraform.tfvars` matching:
+
+```sh
+terraform import google_app_engine_application.app $PROJECT_ID
+terraform import google_firestore_database.default "projects/$PROJECT_ID/databases/(default)"
+```
+
+State lives in that bucket, which Terraform itself does not manage, and is locked during
+runs. If you already applied with local state, add `-migrate-state` to `init`. `terraform destroy`
+is blocked on purpose: an App Engine app can't be deleted, and the database holds the data.
+To remove everything, delete the project.
 
 To rotate the token: `/revoke` in BotFather, `gcloud secrets versions add bot-token
 --data-file=-`, then redeploy (the token is read at startup).
@@ -60,15 +83,8 @@ list them with `gcloud app versions list` and remove them with
 
 App Engine and Firestore have free daily quotas (28 F1 instance-hours, 50k reads and
 20k writes at the time of writing), so one always-on F1 instance normally fits. Extra
-versions or heavy use do not. Create an alert under **Billing > Budgets & alerts**, or:
-
-```sh
-gcloud services enable billingbudgets.googleapis.com
-gcloud billing budgets create --billing-account=BILLING_ACCOUNT_ID \
-  --display-name=tg-checklist --budget-amount=5USD \
-  --filter-projects=projects/$PROJECT_ID \
-  --threshold-rule=percent=0.5 --threshold-rule=percent=1.0
-```
+versions or heavy use do not. Terraform creates a budget that emails the billing account's
+admins at 50% and 100% of `budget_amount` (default 5 a month, in the account's currency).
 
 Budgets only send **alerts**; they do not stop spending. `max_instances: 1` caps compute.
 
