@@ -20,9 +20,14 @@ variable "app_engine_region" {
 }
 
 variable "firestore_location" {
-  description = "Firestore location, close to app_engine_region. Permanent once created."
+  description = "Firestore location. App Engine only accepts its own region here (eur3 for europe-west, nam5 for us-central). Permanent once created."
   type        = string
   default     = "eur3"
+
+  validation {
+    condition     = var.firestore_location == lookup({ "europe-west" = "eur3", "us-central" = "nam5" }, var.app_engine_region, var.app_engine_region)
+    error_message = "Must match app_engine_region: eur3 for europe-west, nam5 for us-central, otherwise the same region."
+  }
 }
 
 variable "bot_token_secret" {

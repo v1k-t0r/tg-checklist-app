@@ -1,6 +1,7 @@
 project_id      = "your-project"
 billing_account = "XXXXXX-XXXXXX-XXXXXX"
 
-# Permanent once created
+# Permanent once created, and must match: europe-west needs eur3, us-central needs
+# nam5, any other region needs the same Firestore location
 app_engine_region  = "europe-west"
 firestore_location = "eur3"

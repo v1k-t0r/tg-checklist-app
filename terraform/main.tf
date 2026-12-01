@@ -39,7 +39,8 @@ resource "google_firestore_database" "default" {
 resource "google_app_engine_application" "app" {
   location_id = var.app_engine_region
 
-  # The database must already exist, so that App Engine doesn't choose one.
+  # App Engine creates the (default) database itself if there is none, and fails
+  # if one exists in a location other than the one paired with its region.
   depends_on = [google_firestore_database.default]
 
   lifecycle {
