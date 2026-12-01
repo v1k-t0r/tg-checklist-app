@@ -34,7 +34,7 @@ variable "bot_token_secret" {
 variable "budget_amount" {
   description = "Monthly budget in whole units of the billing account's currency."
   type        = number
-  default     = 5
+  default     = 1
 
   validation {
     condition     = var.budget_amount > 0 && floor(var.budget_amount) == var.budget_amount

@@ -84,7 +84,7 @@ list them with `gcloud app versions list` and remove them with
 App Engine and Firestore have free daily quotas (28 F1 instance-hours, 50k reads and
 20k writes at the time of writing), so one always-on F1 instance normally fits. Extra
 versions or heavy use do not. Terraform creates a budget that emails the billing account's
-admins at 50% and 100% of `budget_amount` (default 5 a month, in the account's currency).
+admins at 50% and 100% of `budget_amount` (default 1 a month, in the account's currency).
 
 Budgets only send **alerts**; they do not stop spending. `max_instances: 1` caps compute.
 
