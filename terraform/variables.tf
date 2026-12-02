@@ -46,3 +46,26 @@ variable "budget_amount" {
     error_message = "Must be a positive whole number."
   }
 }
+
+variable "github_repository" {
+  description = "Repository allowed to deploy, as owner/name."
+  type        = string
+  default     = "v1k-t0r/tg-checklist-app"
+}
+
+variable "github_owner_id" {
+  description = "Numeric ID of the repository owner (https://api.github.com/users/OWNER)."
+  type        = string
+  default     = "12952853"
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "Must be the numeric ID, not the account name."
+  }
+}
+
+variable "github_branch" {
+  description = "Branch allowed to deploy."
+  type        = string
+  default     = "master"
+}

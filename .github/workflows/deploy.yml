@@ -1,0 +1,101 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: [README.md, "terraform/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+# One deploy at a time, and never cancel one halfway.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # same as app.yaml
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          install_components: cloud-firestore-emulator
+      - run: pip install -r requirements-dev.txt
+      - name: Test against the Firestore emulator
+        env:
+          FIRESTORE_EMULATOR_HOST: localhost:8081
+        run: |
+          gcloud emulators firestore start --host-port="$FIRESTORE_EMULATOR_HOST" --project=demo > emulator.log 2>&1 &
+          if ! curl -sS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused "http://$FIRESTORE_EMULATOR_HOST"; then
+            cat emulator.log
+            exit 1
+          fi
+          pytest -v
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # request the OIDC token
+    env:
+      VERSION: r${{ github.run_number }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Deploy without traffic
+        run: gcloud app deploy app.yaml --quiet --no-promote --version="$VERSION"
+
+      # A 401 from the API means the app started and read the bot token.
+      - name: Check the new version
+        run: |
+          url=$(gcloud app versions describe "$VERSION" --service=default --format='value(versionUrl)')
+          check() {
+            for _ in 1 2 3 4 5 6; do
+              got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url$1" || true)
+              if [ "$got" = "$2" ]; then echo "$1: $got"; return 0; fi
+              sleep 5
+            done
+            echo "$1: $got (want $2)"
+            return 1
+          }
+          check / 200
+          check /lists/check 401
+
+      - name: Move traffic to it
+        id: promote
+        run: gcloud app services set-traffic default --splits="$VERSION=1" --quiet
+
+      # min_instances keeps an instance of a version running, which costs money.
+      - name: Delete old versions
+        run: |
+          gcloud app versions list --service=default \
+            --filter="traffic_split=0 AND NOT id=$VERSION" --format='value(id)' |
+            xargs -r gcloud app versions delete --service=default --quiet
+
+      - name: Delete the new version if it was not promoted
+        if: failure() && steps.promote.outcome != 'success'
+        run: gcloud app versions delete "$VERSION" --service=default --quiet

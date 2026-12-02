@@ -1,11 +1,15 @@
 resource "google_project_service" "this" {
   for_each = toset([
     "appengine.googleapis.com",
+    "artifactregistry.googleapis.com",
     "billingbudgets.googleapis.com",
     "cloudbuild.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "firestore.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
     "secretmanager.googleapis.com",
+    "sts.googleapis.com",
   ])
 
   service            = each.value
@@ -14,7 +18,9 @@ resource "google_project_service" "this" {
 
 data "google_project" "this" {
   project_id = var.project_id
-  depends_on = [google_project_service.this]
+  # No depends_on: the API it needs is enabled before Terraform runs (README).
+  # Depending on the APIs would defer this read, and show the budget as
+  # changing, whenever the API list changes.
 }
 
 # --- Firestore ---
@@ -50,7 +56,8 @@ resource "google_app_engine_application" "app" {
 
 locals {
   # Created together with the App Engine application; runs the app.
-  app_member = "serviceAccount:${google_app_engine_application.app.app_id}@appspot.gserviceaccount.com"
+  app_email  = "${google_app_engine_application.app.app_id}@appspot.gserviceaccount.com"
+  app_member = "serviceAccount:${local.app_email}"
 }
 
 resource "google_project_iam_member" "app_firestore" {

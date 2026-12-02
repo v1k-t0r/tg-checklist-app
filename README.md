@@ -79,6 +79,32 @@ Old versions with `min_instances: 1` can keep an instance running. After each de
 list them with `gcloud app versions list` and remove them with
 `gcloud app versions delete VERSION`.
 
+## Deploy from GitHub Actions
+
+`.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
+changes) or manually: it runs all tests, deploys a version without traffic, checks that it
+starts, moves traffic to it, then **deletes every other version without traffic**. To roll
+back, revert the commit and push.
+
+Do the first deploy by hand. Then apply `terraform/` and set the three values from
+`terraform output github_variables` under **Settings > Secrets and variables > Actions >
+Variables**. There is no key to store: GitHub's OIDC token is exchanged for short-lived
+Google credentials (`terraform/deploy.tf`).
+
+Only `deploy.yml` on `master` of this repository can sign in. It acts as `github-deploy`:
+
+| Role | Granted on | Allows |
+| --- | --- | --- |
+| `appengine.deployer` | project | Create versions; delete versions without traffic |
+| `appengine.serviceAdmin` | project | Move traffic; change or delete versions and services |
+| `cloudbuild.builds.editor` | project | Start, view and cancel builds |
+| `storage.objectAdmin` | staging bucket | Upload the source; not the Terraform state bucket |
+| `iam.serviceAccountUser` | the app's service account | Deploy code that runs as that account |
+
+The last role is the powerful one: deployed code has all permissions of the app's account,
+including the bot token and Firestore, and App Engine may have given that account the broad
+project `Editor` role. Treat push access to `master` as access to the whole project.
+
 ## Budget alert
 
 App Engine and Firestore have free daily quotas (28 F1 instance-hours, 50k reads and

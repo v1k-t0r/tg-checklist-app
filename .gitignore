@@ -7,3 +7,4 @@ __pycache__/
 *.tfstate.*
 *.tfvars
 *.tfplan
+gha-creds-*.json

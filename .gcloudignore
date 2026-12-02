@@ -9,3 +9,7 @@ README.md
 requirements-dev.txt
 tests/
 terraform/
+.github/
+.idea/
+# written into the workspace by google-github-actions/auth
+gha-creds-*.json
