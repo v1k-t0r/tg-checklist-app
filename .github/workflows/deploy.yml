@@ -30,15 +30,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        with:
-          install_components: cloud-firestore-emulator
       - run: pip install -r requirements-dev.txt
+      # The emulator jar directly: gcloud would only warn that it isn't signed in.
       - name: Test against the Firestore emulator
         env:
           FIRESTORE_EMULATOR_HOST: localhost:8081
+          EMULATOR_JAR: cloud-firestore-emulator-v1.19.8.jar
+          EMULATOR_SHA256: 9d43599ed6151199e8d604dc87fac51218e49e5f3a48519b1ae560bbe5e3382d
         run: |
-          gcloud emulators firestore start --host-port="$FIRESTORE_EMULATOR_HOST" --project=demo > emulator.log 2>&1 &
+          curl -fsSLO "https://storage.googleapis.com/firebase-preview-drop/emulator/$EMULATOR_JAR"
+          echo "$EMULATOR_SHA256  $EMULATOR_JAR" | sha256sum -c -
+          java -jar "$EMULATOR_JAR" --host=localhost --port=8081 > emulator.log 2>&1 &
           if ! curl -sS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused "http://$FIRESTORE_EMULATOR_HOST"; then
             cat emulator.log
             exit 1
