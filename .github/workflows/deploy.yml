@@ -47,8 +47,46 @@ jobs:
           fi
           pytest -v
 
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # The release binary, not aquasecurity/trivy-action or setup-trivy, whose tags
+      # were hijacked in March 2026 (GHSA-69fq-xp46-6x23). Update both together.
+      TRIVY_VERSION: 0.76.2
+      TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13" # same as app.yaml
+      - name: Install Trivy
+        run: |
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSLO "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/$tarball"
+          echo "$TRIVY_SHA256  $tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # requirements.txt has version ranges, which Trivy can't check. Resolve them
+      # the way the deploy build does and scan the exact versions.
+      - name: Resolve dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q -r requirements.txt
+          mkdir -p "$RUNNER_TEMP/deps"
+          "$RUNNER_TEMP/venv/bin/pip" freeze > "$RUNNER_TEMP/deps/requirements.txt"
+      - name: Scan dependencies for known vulnerabilities
+        run: trivy fs --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "$RUNNER_TEMP/deps"
+      - name: Scan the repository for secrets and misconfigurations
+        run: trivy fs --scanners secret,misconfig --severity HIGH,CRITICAL --exit-code 1 .
+
   deploy:
-    needs: test
+    needs: [test, scan]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
