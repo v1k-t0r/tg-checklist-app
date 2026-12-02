@@ -31,27 +31,36 @@ Messages you might see:
 | Can't reach the server | Connection problem; the app keeps retrying. |
 | This list is full | The list has 200 items. Delete some, or start a new list. |
 
-## 1. Create the bot and Mini App (BotFather)
+## Project layout
 
-1. Message [@BotFather](https://t.me/BotFather), send `/newbot`, and save the **token**.
-2. Deploy once (below) to get your URL, then send `/newapp`, choose the bot, fill in
-   the title, description and photo, and set the **Web App URL** to
-   `https://PROJECT_ID.REGION_ID.r.appspot.com/` (`gcloud app browse` shows it).
-   Choose a **short name**.
-3. Set `BOT` (username without `@`) and `APP` (short name) at the top of the script
-   in `static/index.html`, then deploy again.
+| Path | Contents |
+| --- | --- |
+| `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
+| `main.py`, `api.py` | Entrypoint and HTTP API |
+| `auth.py` | Validation of Telegram's signed init data |
+| `store.py` | Firestore access |
+| `limits.py` | Per-user rate limits and the daily write cap |
+| `app.yaml` | App Engine settings: one F1 instance, always on |
+| `terraform/` | Google Cloud setup |
+| `.github/workflows/deploy.yml` | Tests, Trivy scan and deploy on push |
+| `tests/` | Unit tests; `test_store.py` needs the Firestore emulator |
 
-The app is now at `https://t.me/<bot>/<app>`. Opening it without `?startapp=` starts a
-new list; **Share** sends `https://t.me/<bot>/<app>?startapp=<listId>`.
+## Setup
 
-## 2. Set up Google Cloud (once)
+### 1. Create the bot
+
+Message [@BotFather](https://t.me/BotFather), send `/newbot`, and keep the **token** for step 2.
+
+### 2. Set up Google Cloud
 
 Requires the [gcloud CLI](https://cloud.google.com/sdk/docs/install),
 [Terraform](https://developer.hashicorp.com/terraform/install), a project with billing,
 and permission to create budgets on its billing account.
 
-`terraform/` creates the App Engine application, Firestore database, bot token secret,
-service account roles and budget alert. It does not deploy the app or hold the token.
+`terraform/` creates the App Engine application and Firestore database, the bot token
+secret, the app's service account roles (instead of `Editor`), the budget alert, the
+GitHub Actions deploy identity, and a cleanup policy for old build images. It does not
+deploy the app or hold the token.
 
 ```sh
 export PROJECT_ID=your-project
@@ -80,6 +89,9 @@ read -rs BOT_TOKEN && printf %s "$BOT_TOKEN" | \
 cd ..
 ```
 
+The image repository and the app's service account roles only exist after the first deploy:
+if `plan` fails on them, deploy (step 3), then run `plan` and `apply` again.
+
 If the project already has an App Engine app or a default Firestore database, import them
 before `plan`, with the locations in `terraform.tfvars` matching:
 
@@ -89,35 +101,41 @@ terraform import google_firestore_database.default "projects/$PROJECT_ID/databas
 ```
 
 State lives in that bucket, which Terraform itself does not manage, and is locked during
-runs. If you already applied with local state, add `-migrate-state` to `init`. `terraform destroy`
-is blocked on purpose: an App Engine app can't be deleted, and the database holds the data.
-To remove everything, delete the project.
+runs. If you already applied with local state, add `-migrate-state` to `init`.
+`terraform destroy` is blocked on purpose: an App Engine app can't be deleted, and the
+database holds the data. To remove everything, delete the project.
 
-To rotate the token: `/revoke` in BotFather, `gcloud secrets versions add bot-token
---data-file=-`, then redeploy (the token is read at startup).
-
-## 3. Deploy
+### 3. Deploy by hand once
 
 ```sh
 gcloud app deploy
-gcloud app logs tail
 ```
 
-Old versions with `min_instances: 1` can keep an instance running. After each deploy,
-list them with `gcloud app versions list` and remove them with
-`gcloud app versions delete VERSION`.
+Manual deploys leave the previous version behind, and with `min_instances: 1` it can keep an
+instance running. List versions with `gcloud app versions list` and delete old ones with
+`gcloud app versions delete VERSION`. Deploys from GitHub Actions (step 5) do this for you.
 
-## Deploy from GitHub Actions
+### 4. Register the Mini App
+
+1. Send `/newapp` to BotFather, choose the bot, and fill in the title, description and a
+   640x360 photo. Set the **Web App URL** to the output of `terraform output -raw app_url`,
+   and choose a **short name**.
+2. Set `BOT` (username without `@`) and `APP` (short name) at the top of the script in
+   `static/index.html`, then deploy again.
+
+The app is now at `https://t.me/<bot>/<app>`. **Share** sends
+`https://t.me/<bot>/<app>?startapp=<listId>`.
+
+### 5. Deploy from GitHub Actions
+
+Set the three values from `terraform output github_variables` under **Settings > Secrets and
+variables > Actions > Variables**. There is no key to store: GitHub's OIDC token is exchanged
+for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
-changes) or manually: it runs all tests, deploys a version without traffic, checks that it
-starts, moves traffic to it, then **deletes every other version without traffic**. To roll
-back, revert the commit and push.
-
-Do the first deploy by hand. Then apply `terraform/` and set the three values from
-`terraform output github_variables` under **Settings > Secrets and variables > Actions >
-Variables**. There is no key to store: GitHub's OIDC token is exchanged for short-lived
-Google credentials (`terraform/deploy.tf`).
+changes) or manually. It runs the tests and a Trivy scan, deploys a version without traffic,
+checks that it starts, moves traffic to it, then **deletes every other version without
+traffic**.
 
 Only `deploy.yml` on `master` of this repository can sign in. It acts as `github-deploy`:
 
@@ -134,17 +152,31 @@ App Engine gives that account the project-wide `Editor` role; `terraform/app_acc
 replaces it with what the app and its builds need (Firestore, the bot token, logs, the staging
 bucket and the image repository). Push access to `master` still means access to the app's data.
 
-## Budget alert
+## Operations
+
+- **Logs:** `gcloud app logs tail`
+- **Roll back:** revert the commit and push. Old versions are deleted on each deploy, so there
+  is no older version to move traffic back to.
+- **Rotate the bot token:** `/revoke` in BotFather, then
+  `gcloud secrets versions add bot-token --data-file=-` and redeploy (Actions > Deploy > Run
+  workflow). The token is read at startup.
+- **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))
+  and push.
+
+## Costs
 
 App Engine and Firestore have free daily quotas (28 F1 instance-hours, 50k reads and
 20k writes at the time of writing), so one always-on F1 instance normally fits. Extra
-versions or heavy use do not. Terraform creates a budget that emails the billing account's
-admins at 50% and 100% of `budget_amount` (default 1 a month, in the account's currency).
+versions or heavy use do not.
 
-Budgets only send **alerts**; they do not stop spending. `max_instances: 1` caps compute.
-
-Polling every 5 s costs about 720 Firestore reads per open viewer per hour, whatever
-the list size (see `store.py`). That is about 69 viewer-hours a day on the free quota.
+- **Budget alert:** Terraform creates a budget that emails the billing account's admins at
+  50% and 100% of `budget_amount` (default 1 a month, in the account's currency). Budgets
+  only send **alerts**; they do not stop spending.
+- **Compute:** `max_instances: 1` caps it.
+- **Firestore:** polling every 5 s costs about 720 reads per open viewer per hour, whatever the
+  list size (see `store.py`). That is about 69 viewer-hours a day on the free quota. Writes
+  are capped below the free quota (see [Abuse limits](#abuse-limits)).
+- **Build images:** a cleanup policy keeps the newest 3 (`terraform/images.tf`).
 
 ## Local development
 
