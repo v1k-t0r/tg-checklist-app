@@ -8,6 +8,7 @@ from flask import Flask, abort, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from auth import AuthError, validate_init_data
+from limits import Limited, Limiter
 from store import ListFull, NotFound
 
 MAX_TEXT = 500
@@ -17,7 +18,12 @@ LIST_ID = re.compile(r"[0-9a-f]{32}")
 ITEM_ID = re.compile(r"[0-9a-f]{28}")
 
 
-def create_app(store, bot_token, max_age=86400):
+# Firestore documents written per change: the item, and the list's version.
+WRITES_PER_CHANGE = 2
+
+
+def create_app(store, bot_token, max_age=86400, limiter=None):
+    limiter = limiter or Limiter()
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
 
@@ -32,6 +38,7 @@ def create_app(store, bot_token, max_age=86400):
             g.user_id = validate_init_data(init_data, bot_token, max_age, time.time())
         except AuthError as e:
             abort(401, str(e))
+        limiter.check_request(g.user_id, "read" if request.method == "GET" else "write")
 
     @app.after_request
     def no_store(resp):
@@ -45,6 +52,12 @@ def create_app(store, bot_token, max_age=86400):
     @app.errorhandler(NotFound)
     def not_found(_):
         return jsonify(error="not found"), 404
+
+    @app.errorhandler(Limited)
+    def limited(e):
+        resp = jsonify(error=e.message)
+        resp.headers["Retry-After"] = str(e.retry_after)
+        return resp, 429
 
     @app.errorhandler(ListFull)
     def list_full(_):
@@ -74,7 +87,12 @@ def create_app(store, bot_token, max_age=86400):
             "updated_by": g.user_id,
             "updated_at": now,
         }
-        store.add_item(item)
+        # The list's version is only read when the user is out of new lists.
+        if not limiter.may_create_list(g.user_id) and store.list_version(list_id) == 0:
+            raise limiter.new_list_refused()
+        limiter.reserve_writes(WRITES_PER_CHANGE)
+        if store.add_item(item):
+            limiter.list_created(g.user_id)
         return jsonify(to_json(item)), 201
 
     @app.patch("/items/<item_id>")
@@ -91,11 +109,13 @@ def create_app(store, bot_token, max_age=86400):
         if not changes:
             abort(400, "nothing to update")
         changes |= {"updated_by": g.user_id, "updated_at": utcnow()}
+        limiter.reserve_writes(WRITES_PER_CHANGE)
         return jsonify(to_json(store.patch_item(item_id, changes)))
 
     @app.delete("/items/<item_id>")
     def delete_item(item_id):
         check_id(ITEM_ID, item_id)
+        limiter.reserve_writes(WRITES_PER_CHANGE)
         store.delete_item(item_id, utcnow())
         return "", 204
 

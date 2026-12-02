@@ -149,3 +149,20 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
 access control. Limits: 200 items per list, 500 characters per item.
+
+### Abuse limits
+
+Bots need a real Telegram account to call the API, but one account can be scripted. The
+app answers `429` with a `Retry-After` header past these limits (`limits.py`):
+
+| Limit | Default | Setting in `app.yaml` `env_variables` |
+| --- | --- | --- |
+| Reads per user per minute | 120 (the page polls 12 times) | `READS_PER_MINUTE` |
+| Changes per user per minute | 30 | `CHANGES_PER_MINUTE` |
+| New lists per user per day | 20 | `NEW_LISTS_PER_DAY` |
+| Firestore writes per day, all users | 15,000 (free quota: 20,000) | `DAILY_FIRESTORE_WRITES` |
+
+The daily limits reset at midnight Pacific time, when Firestore's free quota does. Once the
+write limit is reached, lists stay readable but changes are refused until then, so abuse can't
+run up a Firestore bill. Counters are kept in memory, which is exact with the single instance;
+a restart or deploy resets them.

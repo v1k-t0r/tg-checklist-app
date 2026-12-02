@@ -154,7 +154,8 @@
       version = null; // force a full refetch, undoing the optimistic change
       // 404 on an item: someone else already deleted it.
       if (!stopped && e.status !== 404) {
-        showStatus(e.status === 409 ? 'This list is full.' : "Couldn't save that change.");
+        showStatus(e.status === 409 ? 'This list is full.'
+                   : e.status === 429 ? e.message : "Couldn't save that change.");
         tg.HapticFeedback?.notificationOccurred('error');
       }
       return false;
@@ -208,7 +209,7 @@
     } catch (e) {
       if (!stopped) {
         $('status').dataset.offline = '1';
-        showStatus("Can't reach the server. Retrying…");
+        showStatus(e.status === 429 ? e.message : "Can't reach the server. Retrying…");
       }
     } finally {
       polling = false;

@@ -52,10 +52,11 @@ def test_missing_list(store):
 
 
 def test_add_creates_list_and_round_trips(store):
-    item = new_item()
-    store.add_item(item)
-    assert store.list_items("L") == [item]
-    assert meta(store) == {"id": "L", "version": 1, "item_count": 1, "updated_at": NOW}
+    item = new_item(item_id="a")
+    assert store.add_item(item) is True
+    assert store.add_item(new_item(item_id="b", text="eggs")) is False
+    assert store.list_items("L")[0] == item
+    assert meta(store) == {"id": "L", "version": 2, "item_count": 2, "updated_at": NOW}
 
 
 def test_order_and_isolation(store):
@@ -114,7 +115,7 @@ def run_concurrently(fn, args):
 
 def test_concurrent_adds(store):
     results = run_concurrently(store.add_item, [new_item() for _ in range(8)])
-    assert results == [None] * 8
+    assert sorted(results) == [False] * 7 + [True]  # exactly one created the list
     assert (meta(store)["version"], meta(store)["item_count"]) == (8, 8)
     assert len(store.list_items("L")) == 8
 
@@ -122,7 +123,7 @@ def test_concurrent_adds(store):
 def test_concurrent_adds_respect_limit(store, monkeypatch):
     monkeypatch.setattr(store_module, "MAX_ITEMS", 2)
     results = run_concurrently(store.add_item, [new_item() for _ in range(4)])
-    assert sorted(type(r).__name__ for r in results) == ["ListFull"] * 2 + ["NoneType"] * 2
+    assert sorted(type(r).__name__ for r in results) == ["ListFull"] * 2 + ["bool"] * 2
     assert len(store.list_items("L")) == 2
 
 
@@ -138,5 +139,5 @@ def test_transactions_hold_across_processes(store):
     # Two stores don't share a lock, like two instances during a deploy.
     other = FirestoreStore(store.db)
     results = run_concurrently(lambda s: s.add_item(new_item()), [store, other])
-    assert results == [None] * 2
+    assert sorted(results) == [False, True]
     assert (meta(store)["version"], meta(store)["item_count"]) == (2, 2)

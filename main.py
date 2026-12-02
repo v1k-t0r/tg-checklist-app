@@ -3,6 +3,7 @@
 import os
 
 from api import create_app
+from limits import Limiter
 from store import FirestoreStore
 
 
@@ -30,6 +31,12 @@ app = create_app(
     FirestoreStore(),
     load_bot_token(),
     int(os.environ.get("AUTH_MAX_AGE_SECONDS", "86400")),
+    Limiter(
+        reads_per_minute=int(os.environ.get("READS_PER_MINUTE", "120")),
+        writes_per_minute=int(os.environ.get("CHANGES_PER_MINUTE", "30")),
+        new_lists_per_day=int(os.environ.get("NEW_LISTS_PER_DAY", "20")),
+        daily_writes=int(os.environ.get("DAILY_FIRESTORE_WRITES", "15000")),
+    ),
 )
 
 if __name__ == "__main__":

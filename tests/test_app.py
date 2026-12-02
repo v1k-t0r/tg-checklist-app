@@ -40,8 +40,10 @@ class MemoryStore:
     def add_item(self, item):
         if len(self.list_items(item["list_id"])) >= store_module.MAX_ITEMS:
             raise store_module.ListFull
+        created = self.list_version(item["list_id"]) == 0
         self.items[item["id"]] = item
         self._bump(item["list_id"])
+        return created
 
     def patch_item(self, item_id, changes):
         if item_id not in self.items:

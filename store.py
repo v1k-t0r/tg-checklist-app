@@ -54,7 +54,9 @@ class FirestoreStore:
         return sorted((d.to_dict() for d in query.stream()), key=lambda i: i["id"])
 
     def add_item(self, item):
-        """Create the item, and its list if this is the first one."""
+        """Create the item, and its list if this is the first one.
+
+        Returns True if the list was created."""
         ref = self._list(item["list_id"])
 
         @firestore.transactional
@@ -70,8 +72,9 @@ class FirestoreStore:
                 "updated_at": item["updated_at"],
             })
             tx.create(self._item(item["id"]), item)
+            return not doc.exists
 
-        self._run(txn)
+        return self._run(txn)
 
     def patch_item(self, item_id, changes):
         ref = self._item(item_id)
