@@ -3,6 +3,34 @@
 A Telegram Mini App: one shared checklist per link. Flask on App Engine
 standard, Firestore storage, and a single static `index.html`.
 
+## Usage
+
+Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
+
+- **Start a list:** opening the app without a list link starts a new, empty list. It's saved
+  when you add the first item.
+- **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
+- **Tick it off:** tap the checkbox. Tap again to untick.
+- **Delete an item:** tap **×**.
+- **Share the list:** tap **Share** and pick a chat. Everyone who opens that link sees and
+  edits the same list; changes appear for everyone within about 5 seconds.
+
+Anyone with the link can edit the list, so share it only with people you trust. There is no
+way to revoke a link: start a new list instead. A list only stays reachable through its link,
+so keep the shared message, or pin it. Opening the app from the bot without a link starts a
+new list.
+
+Messages you might see:
+
+| Message | Meaning |
+| --- | --- |
+| Your session has expired | The app was open for over 24 hours. Close and reopen it. |
+| Too many requests | More than 30 changes in a minute. Wait a minute. |
+| Too many new lists today | You started 20 lists today. Use an existing one, or wait until tomorrow. |
+| Changes are paused until tomorrow | The app's daily change limit is reached; lists can still be viewed. It resets at midnight Pacific time. |
+| Can't reach the server | Connection problem; the app keeps retrying. |
+| This list is full | The list has 200 items. Delete some, or start a new list. |
+
 ## 1. Create the bot and Mini App (BotFather)
 
 1. Message [@BotFather](https://t.me/BotFather), send `/newbot`, and save the **token**.
