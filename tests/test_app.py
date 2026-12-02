@@ -25,10 +25,19 @@ def sign(token=TOKEN, **fields):
 
 class MemoryStore:
     def __init__(self):
-        self.versions, self.items = {}, {}
+        self.versions, self.names, self.items = {}, {}, {}
 
     def list_version(self, list_id):
         return self.versions.get(list_id, 0)
+
+    def list_info(self, list_id):
+        return {"version": self.list_version(list_id), "name": self.names.get(list_id, "")}
+
+    def rename_list(self, list_id, name, now):
+        created = self.list_version(list_id) == 0
+        self.names[list_id] = name
+        self._bump(list_id)
+        return created
 
     def list_items(self, list_id):
         return sorted((i for i in self.items.values() if i["list_id"] == list_id),
@@ -101,7 +110,7 @@ def test_stale_or_future(offset):
 # --- API ---
 
 @pytest.mark.parametrize("method,path", [
-    ("get", f"/lists/{LIST}"), ("post", f"/lists/{LIST}/items"),
+    ("get", f"/lists/{LIST}"), ("patch", f"/lists/{LIST}"), ("post", f"/lists/{LIST}/items"),
     ("patch", "/items/" + "0" * 28), ("delete", "/items/" + "0" * 28),
 ])
 def test_auth_required(client, method, path):
@@ -112,7 +121,7 @@ def test_auth_required(client, method, path):
 
 def test_crud(client, auth):
     url = f"/lists/{LIST}"
-    assert client.get(url, headers=auth).json == {"id": LIST, "version": 0, "items": []}
+    assert client.get(url, headers=auth).json == {"id": LIST, "name": "", "version": 0, "items": []}
 
     r = client.post(url + "/items", json={"text": "  milk "}, headers=auth)
     assert r.status_code == 201
@@ -133,6 +142,21 @@ def test_crud(client, auth):
     assert client.delete(f"/items/{item['id']}", headers=auth).status_code == 404
     assert [i["text"] for i in client.get(url, headers=auth).json["items"]] == ["eggs"]
 
+    version = client.get(url, headers=auth).json["version"]
+    r = client.patch(url, json={"name": "  Weekend \n trip "}, headers=auth)
+    assert r.json == {"id": LIST, "name": "Weekend trip"}
+    got = client.get(f"{url}?since={version}", headers=auth).json
+    assert (got["name"], [i["text"] for i in got["items"]]) == ("Weekend trip", ["eggs"])
+    client.patch(url, json={"name": ""}, headers=auth)
+    assert client.get(url, headers=auth).json["name"] == ""
+
+
+def test_rename_new_list(client, auth):
+    url = "/lists/" + "cd" * 16
+    assert client.patch(url, json={"name": "Trip"}, headers=auth).status_code == 200
+    assert client.get(url, headers=auth).json == {"id": "cd" * 16, "name": "Trip", "version": 1,
+                                                  "items": []}
+
 
 def test_validation(client, auth):
     post = lambda body: client.post(f"/lists/{LIST}/items", json=body, headers=auth).status_code
@@ -143,6 +167,8 @@ def test_validation(client, auth):
     path = "/items/" + "0" * 28
     for body in ({}, {"done": "yes"}, {"list_id": "x"}):
         assert client.patch(path, json=body, headers=auth).status_code == 400
+    for body in ({}, {"name": 5}, {"name": "x" * 101}, []):
+        assert client.patch(f"/lists/{LIST}", json=body, headers=auth).status_code == 400
 
 
 def test_list_full(client, auth, monkeypatch):

@@ -112,6 +112,12 @@ def test_api_new_lists(setup):
     r = client.post(f"/lists/{other_list(3)}/items", json={"text": "x"}, headers=headers())
     assert r.status_code == 429 and "new lists" in r.json["error"]
     assert post(other_list(1)) == 201  # existing lists still work
+    clock.now += 60
+    rename = lambda list_id: client.patch(f"/lists/{list_id}", json={"name": "n"},
+                                          headers=headers())
+    assert rename(other_list(1)).status_code == 200
+    r = rename(other_list(3))
+    assert r.status_code == 429 and "new lists" in r.json["error"]
 
 
 def test_api_daily_writes(setup):

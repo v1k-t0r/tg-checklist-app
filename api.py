@@ -12,6 +12,7 @@ from limits import Limited, Limiter
 from store import ListFull, NotFound
 
 MAX_TEXT = 500
+MAX_NAME = 100
 # The client generates list ids (128 random bits, hex). Knowing the id is what
 # grants access to a list, so ids must stay unguessable.
 LIST_ID = re.compile(r"[0-9a-f]{32}")
@@ -69,11 +70,34 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         check_id(LIST_ID, list_id)
         # Read the version before the items: if a write lands in between, the
         # client holds an old version and simply refetches on its next poll.
-        version = store.list_version(list_id)
+        info = store.list_info(list_id)
+        version = info["version"]
         if request.args.get("since") == str(version):
             return "", 204
         items = store.list_items(list_id) if version else []
-        return jsonify(id=list_id, version=version, items=[to_json(i) for i in items])
+        return jsonify(id=list_id, name=info["name"], version=version,
+                       items=[to_json(i) for i in items])
+
+    @app.patch("/lists/<list_id>")
+    def rename_list(list_id):
+        """An empty name clears it. Creates the list if needed."""
+        check_id(LIST_ID, list_id)
+        name = json_body().get("name")
+        if not isinstance(name, str):
+            abort(400, "name must be a string")
+        name = " ".join(name.split())
+        if len(name) > MAX_NAME:
+            abort(400, f"name must be at most {MAX_NAME} characters")
+        check_new_list(list_id)
+        limiter.reserve_writes(1)  # the list document only
+        if store.rename_list(list_id, name, utcnow()):
+            limiter.list_created(g.user_id)
+        return jsonify(id=list_id, name=name)
+
+    def check_new_list(list_id):
+        # The list's version is only read when the user is out of new lists.
+        if not limiter.may_create_list(g.user_id) and store.list_version(list_id) == 0:
+            raise limiter.new_list_refused()
 
     @app.post("/lists/<list_id>/items")
     def add_item(list_id):
@@ -87,9 +111,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             "updated_by": g.user_id,
             "updated_at": now,
         }
-        # The list's version is only read when the user is out of new lists.
-        if not limiter.may_create_list(g.user_id) and store.list_version(list_id) == 0:
-            raise limiter.new_list_refused()
+        check_new_list(list_id)
         limiter.reserve_writes(WRITES_PER_CHANGE)
         if store.add_item(item):
             limiter.list_created(g.user_id)

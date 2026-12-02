@@ -12,7 +12,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
-- **Share the list:** tap **Share** and pick a chat. Everyone who opens that link sees and
+- **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
+  Clear it to go back to "Checklist".
+- **Share the list:** tap **Share** and pick a chat; the message includes the list's name. Everyone who opens that link sees and
   edits the same list; changes appear for everyone within about 5 seconds.
 
 Anyone with the link can edit the list, so share it only with people you trust. There is no
@@ -202,13 +204,14 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 
 | Call | Body | Result |
 | --- | --- | --- |
-| `GET /lists/:id[?since=version]` | | list, or 204 if unchanged |
+| `GET /lists/:id[?since=version]` | | list with its name, or 204 if unchanged |
+| `PATCH /lists/:id` | `{"name"}` | the list's id and name; `""` clears it; creates the list if needed |
 | `POST /lists/:id/items` | `{"text"}` | 201 and the item; creates the list if needed |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `DELETE /items/:id` | | 204 |
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
-access control. Limits: 200 items per list, 500 characters per item.
+access control. Limits: 200 items per list, 500 characters per item, 100 per list name.
 
 ### Abuse limits
 

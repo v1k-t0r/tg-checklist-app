@@ -59,6 +59,17 @@ def test_add_creates_list_and_round_trips(store):
     assert meta(store) == {"id": "L", "version": 2, "item_count": 2, "updated_at": NOW}
 
 
+def test_rename(store):
+    assert store.list_info("L") == {"version": 0, "name": ""}
+    assert store.rename_list("L", "Trip", NOW) is True
+    assert meta(store) == {"id": "L", "name": "Trip", "version": 1, "item_count": 0,
+                           "updated_at": NOW}
+    assert store.add_item(new_item()) is False
+    assert store.rename_list("L", "Trip 2", NOW) is False
+    assert store.list_info("L") == {"version": 3, "name": "Trip 2"}
+    assert meta(store)["item_count"] == 1
+
+
 def test_order_and_isolation(store):
     for item_id in ("c", "a", "b"):
         store.add_item(new_item(item_id=item_id))

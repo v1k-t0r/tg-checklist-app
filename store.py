@@ -1,6 +1,6 @@
 """Firestore storage.
 
-lists/{id}: id, version, item_count, updated_at
+lists/{id}: id, name (absent until renamed), version, item_count, updated_at
 items/{id}: id, list_id, text, done, updated_by, updated_at
 
 Each change to a list's items bumps lists.version in the same transaction, so
@@ -46,6 +46,12 @@ class FirestoreStore:
         doc = self._list(list_id).get()
         return doc.get("version") if doc.exists else 0
 
+    def list_info(self, list_id):
+        """The list's version and name; version 0 for a list that doesn't exist."""
+        doc = self._list(list_id).get()
+        lst = doc.to_dict() if doc.exists else {}
+        return {"version": lst.get("version", 0), "name": lst.get("name", "")}
+
     def list_items(self, list_id):
         query = self.db.collection("items").where(
             filter=FieldFilter("list_id", "==", list_id)
@@ -70,8 +76,27 @@ class FirestoreStore:
                 "version": lst["version"] + 1,
                 "item_count": lst["item_count"] + 1,
                 "updated_at": item["updated_at"],
-            })
+            }, merge=True)  # keep the name
             tx.create(self._item(item["id"]), item)
+            return not doc.exists
+
+        return self._run(txn)
+
+    def rename_list(self, list_id, name, now):
+        """Returns True if the list was created."""
+        ref = self._list(list_id)
+
+        @firestore.transactional
+        def txn(tx):
+            doc = ref.get(transaction=tx)
+            lst = doc.to_dict() if doc.exists else {"version": 0, "item_count": 0}
+            tx.set(ref, {
+                "id": list_id,
+                "name": name,
+                "version": lst["version"] + 1,
+                "item_count": lst["item_count"],
+                "updated_at": now,
+            })
             return not doc.exists
 
         return self._run(txn)

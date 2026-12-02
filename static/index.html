@@ -21,8 +21,15 @@
   body { margin: 0; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--bg);
          color: var(--text); font: 16px/1.35 system-ui, -apple-system, Roboto, sans-serif; }
   main { max-width: 560px; margin: 0 auto; }
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-  h1 { margin: 0; font-size: 22px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  h1 { flex: 1; min-width: 0; margin: 0; font-size: 22px; }
+  #rename { display: flex; align-items: baseline; gap: 8px; padding: 0; font-weight: inherit; text-align: left; }
+  #name { min-width: 0; overflow-wrap: anywhere; }
+  #rename .pencil { flex: none; color: var(--hint); font-size: 16px; font-weight: normal; }
+  #rename:disabled { cursor: default; }
+  #rename:disabled .pencil { display: none; }
+  #rename-form { flex: 1; min-width: 0; margin: 0; }
+  #rename-form input { padding: 4px 10px; font-size: 22px; font-weight: bold; }
   button, input { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; }
   .primary { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 9px 16px; font-weight: 600; }
@@ -48,7 +55,13 @@
 </head>
 <body>
 <main>
-  <header><h1>Checklist</h1><button id="share" class="primary" type="button">Share</button></header>
+  <header>
+    <h1><button id="rename" type="button" aria-label="Rename list"><span id="name">Checklist</span><span class="pencil" aria-hidden="true">✎</span></button></h1>
+    <form id="rename-form" hidden>
+      <input id="name-input" maxlength="100" placeholder="Checklist" aria-label="List name" autocomplete="off" enterkeyhint="done">
+    </form>
+    <button id="share" class="primary" type="button">Share</button>
+  </header>
   <form id="form">
     <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" autocomplete="off" enterkeyhint="done">
     <button class="primary">Add</button>
@@ -67,7 +80,8 @@
 
   const tg = window.Telegram?.WebApp;
   const $ = id => document.getElementById(id);
-  let listId, items = [], version = null;
+  let listId, name = '', items = [], version = null;
+  let renaming = false;
   let pending = 0;   // mutations in flight
   let epoch = 0;     // bumped by each mutation; outdates polls already in flight
   let timer, polling = false, stopped = false;
@@ -94,7 +108,9 @@
     stopped = true;
     clearTimeout(timer);
     showStatus(msg);
-    $('list').hidden = $('form').hidden = $('share').hidden = true;
+    $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = true;
+    $('rename').hidden = false;
+    $('rename').disabled = true;
     $('empty').hidden = true;
   }
 
@@ -114,6 +130,7 @@
   }
 
   function render() {
+    $('name').textContent = document.title = name || 'Checklist';
     const ul = $('list');
     ul.removeAttribute('aria-busy');
     ul.replaceChildren(...items.map(item => {
@@ -177,6 +194,26 @@
            () => api('DELETE', '/items/' + item.id));
   }
 
+  function startRename() {
+    renaming = true;
+    $('name-input').value = name;
+    $('rename').hidden = true;
+    $('rename-form').hidden = false;
+    $('name-input').focus();
+    $('name-input').select();
+  }
+
+  function endRename(save) {
+    if (!renaming) return;
+    renaming = false;
+    $('rename-form').hidden = true;
+    $('rename').hidden = false;
+    const value = $('name-input').value.trim().replace(/\s+/g, ' ');
+    if (!save || value === name) return;
+    mutate(() => { name = value; },
+           () => api('PATCH', `/lists/${listId}`, { name: value }));
+  }
+
   async function add(text) {
     const ok = await mutate(
       () => { items = [...items, { id: 'tmp-' + newId(), text, done: false, saving: true }]; },
@@ -201,6 +238,7 @@
       } else {
         if (data) {
           version = data.version;
+          name = data.name;
           items = data.items;
           render();
         }
@@ -223,8 +261,9 @@
       return;
     }
     const link = `https://t.me/${BOT}/${APP}?startapp=${listId}`;
+    const text = name ? `Join my checklist “${name}”` : 'Join my checklist';
     tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) +
-                        '&text=' + encodeURIComponent('Join my checklist'));
+                        '&text=' + encodeURIComponent(text));
   }
 
   function start() {
@@ -234,6 +273,10 @@
     listId = resolveListId();
     if (!listId) return fatal('This checklist link is not valid.');
     $('share').onclick = share;
+    $('rename').onclick = startRename;
+    $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };
+    $('name-input').onblur = () => endRename(true);
+    $('name-input').onkeydown = e => { if (e.key === 'Escape') endRename(false); };
     $('form').onsubmit = e => {
       e.preventDefault();
       const text = $('text').value.trim();
