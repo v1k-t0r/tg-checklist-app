@@ -101,9 +101,10 @@ Only `deploy.yml` on `master` of this repository can sign in. It acts as `github
 | `storage.objectAdmin` | staging bucket | Upload the source; not the Terraform state bucket |
 | `iam.serviceAccountUser` | the app's service account | Deploy code that runs as that account |
 
-The last role is the powerful one: deployed code has all permissions of the app's account,
-including the bot token and Firestore, and App Engine may have given that account the broad
-project `Editor` role. Treat push access to `master` as access to the whole project.
+The last role is the powerful one: deployed code has all permissions of the app's account.
+App Engine gives that account the project-wide `Editor` role; `terraform/app_account.tf`
+replaces it with what the app and its builds need (Firestore, the bot token, logs, the staging
+bucket and the image repository). Push access to `master` still means access to the app's data.
 
 ## Budget alert
 
