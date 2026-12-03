@@ -31,7 +31,6 @@
   #rename-form { flex: 1; min-width: 0; margin: 0; }
   #rename-form input { padding: 4px 10px; font-size: 22px; font-weight: bold; }
   #rename-form input::placeholder { font-size: 16px; font-weight: normal; }
-  #name-hint { display: block; margin: -4px 0 12px; padding: 4px 0; color: var(--accent); font-size: 15px; }
   button, input { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; }
   .primary { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 9px 16px; font-weight: 600; }
@@ -78,7 +77,6 @@
     </form>
     <button id="share" class="primary" type="button">Share</button>
   </header>
-  <button id="name-hint" type="button" hidden>✎ Name this list to enable sharing</button>
   <form id="form">
     <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" autocomplete="off" enterkeyhint="done">
     <button class="primary">Add</button>
@@ -141,7 +139,7 @@
     $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = true;
     $('title').hidden = false;
     $('rename').disabled = true;
-    $('empty').hidden = $('actions').hidden = $('gone').hidden = $('name-hint').hidden = true;
+    $('empty').hidden = $('actions').hidden = $('gone').hidden = true;
   }
 
   async function api(method, path, body) {
@@ -189,7 +187,7 @@
     $('form').hidden = $('share').hidden = deleted;
     $('rename').disabled = deleted;
     if (deleted) endRename(false);
-    showNameHint();
+    showHeader();
     // Shared messages carry the name, so a list needs one before it's shared.
     $('share').disabled = !name;
     $('share').title = name ? '' : 'Name the list to share it';
@@ -292,17 +290,18 @@
            () => api('DELETE', '/items/' + item.id));
   }
 
-  function showNameHint() {
-    // version is null until the list has loaded: don't flash it on named lists.
-    $('name-hint').hidden = !!name || version === null || renaming || deleted || stopped;
+  // The header shows the name field while renaming, and for as long as the list
+  // has no name. version is null until the list has loaded: no flash on named lists.
+  function showHeader() {
+    const field = !deleted && !stopped && (renaming || (!name && version !== null));
+    $('title').hidden = field;
+    $('rename-form').hidden = !field;
   }
 
   function startRename() {
     renaming = true;
-    showNameHint();
     $('name-input').value = name;
-    $('title').hidden = true;
-    $('rename-form').hidden = false;
+    showHeader();
     $('name-input').focus();
     $('name-input').select();
   }
@@ -310,13 +309,15 @@
   function endRename(save) {
     if (!renaming) return;
     renaming = false;
-    $('rename-form').hidden = true;
-    $('title').hidden = false;
     const value = $('name-input').value.trim().replace(/\s+/g, ' ');
     // An empty name is refused by the server; keep the current one.
-    if (!save || !value || value === name) return showNameHint();
-    mutate(() => { name = value; },
-           () => api('PATCH', `/lists/${listId}`, { name: value }));
+    if (save && value && value !== name) {
+      mutate(() => { name = value; },
+             () => api('PATCH', `/lists/${listId}`, { name: value }));
+    } else {
+      $('name-input').value = name;
+      showHeader();
+    }
   }
 
   async function add(text) {
@@ -416,12 +417,15 @@
     if (!listId) return fatal('This checklist link is not valid.');
     $('share').onclick = share;
     $('rename').onclick = startRename;
-    $('name-hint').onclick = startRename;
     $('delete').onclick = deleteList;
     $('new-list').onclick = newList;
     $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };
+    // Tapping the field of an unnamed list starts editing too.
+    $('name-input').onfocus = () => { renaming = true; };
     $('name-input').onblur = () => endRename(true);
-    $('name-input').onkeydown = e => { if (e.key === 'Escape') endRename(false); };
+    $('name-input').onkeydown = e => {
+      if (e.key === 'Escape') { endRename(false); $('name-input').blur(); }
+    };
     $('form').onsubmit = e => {
       e.preventDefault();
       const text = $('text').value.trim();

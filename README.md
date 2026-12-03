@@ -15,8 +15,8 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
   then only says who deleted it and offers to start a new list. This can't be undone.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
-  A name can be changed but not removed. Until a list has one,
-  **Name this list to enable sharing** below the title reminds you.
+  A name can be changed but not removed. Until a list has one, the title is a name field
+  that says **Name this list to enable sharing**.
 - **Share the list:** tap **Share** and pick a chat (a list needs a name first); the message
   includes the list's name. Everyone who opens that link sees and edits the same list.
   Changes appear for everyone within about 5 seconds, highlighted, with a note saying who
