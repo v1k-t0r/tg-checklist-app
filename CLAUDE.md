@@ -1,0 +1,31 @@
+# CLAUDE.md
+
+Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one static
+`static/index.html`. README.md covers usage, layout, setup and the API.
+
+## Testing
+
+- `pytest` skips `tests/test_store.py`; run the full suite against the Firestore emulator:
+  `FIRESTORE_EMULATOR_HOST=localhost:8081 pytest` (emulator: `gcloud emulators firestore start --host-port=localhost:8081`,
+  or `java -jar cloud-firestore-emulator-v1.19.8.jar --host=localhost --port=8081`).
+- `tests/test_app.py` uses an in-memory `MemoryStore`; keep it in step with `store.py` when the
+  store changes.
+- UI changes: check them in a browser against a local server, not just with tests.
+
+## Deploying
+
+- Pushing to `master` deploys: GitHub Actions tests, scans, deploys version `r<run>-<attempt>`,
+  moves all traffic to it and deletes the other versions. Changes to README.md, CLAUDE.md,
+  `.claude/` and `terraform/` don't deploy.
+- After a push, use the `check-deploy` skill to confirm it.
+
+## Rules
+
+- Commit or push only when asked. Commits: GPG-signed, the repo's noreply email, a one-line
+  subject, no body or trailers.
+- Never print the bot token. It lives in Secret Manager (`bot-token`).
+- The `share-messages` branch (editing sent share messages after a rename) is on hold: don't
+  merge it unless asked.
+- Kill only processes you started, by PID; never `pkill` by name (it can hit the user's browser).
+- Keep the UI consistent: the list name field, the Share button (disabled until the list is
+  named) and the deleted-list state are deliberate; see README.md "Usage".

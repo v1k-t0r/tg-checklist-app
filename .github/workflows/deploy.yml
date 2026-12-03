@@ -3,7 +3,7 @@ name: Deploy
 on:
   push:
     branches: [master]
-    paths-ignore: [README.md, "terraform/**"]
+    paths-ignore: [README.md, CLAUDE.md, ".claude/**", "terraform/**"]
   workflow_dispatch:
 
 permissions: {}
