@@ -85,14 +85,14 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
 
     @app.patch("/lists/<list_id>")
     def rename_list(list_id):
-        """An empty name clears it. Creates the list if needed."""
+        """Creates the list if needed. A name can't be cleared: sharing needs one."""
         check_id(LIST_ID, list_id)
         name = json_body().get("name")
         if not isinstance(name, str):
             abort(400, "name must be a string")
         name = " ".join(name.split())
-        if len(name) > MAX_NAME:
-            abort(400, f"name must be at most {MAX_NAME} characters")
+        if not 1 <= len(name) <= MAX_NAME:
+            abort(400, f"name must be 1-{MAX_NAME} characters")
         check_new_list(list_id)
         limiter.reserve_writes(1)  # the list document only
         if store.rename_list(list_id, name, change()):

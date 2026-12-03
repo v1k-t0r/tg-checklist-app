@@ -30,10 +30,12 @@
   #rename:disabled .pencil { display: none; }
   #rename-form { flex: 1; min-width: 0; margin: 0; }
   #rename-form input { padding: 4px 10px; font-size: 22px; font-weight: bold; }
+  #rename-form input::placeholder { font-size: 16px; font-weight: normal; }
   #name-hint { display: block; margin: -4px 0 12px; padding: 4px 0; color: var(--accent); font-size: 15px; }
   button, input { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; }
   .primary { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 9px 16px; font-weight: 600; }
+  .primary:disabled { opacity: .4; cursor: default; }
   form { display: flex; gap: 8px; margin-bottom: 12px; }
   form input { flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
   form input::placeholder { color: var(--hint); }
@@ -70,13 +72,13 @@
 <body>
 <main>
   <header>
-    <h1><button id="rename" type="button" aria-label="Rename list"><span id="name">Checklist</span><span class="pencil" aria-hidden="true">✎</span></button></h1>
+    <h1 id="title"><button id="rename" type="button" aria-label="Rename list"><span id="name">Checklist</span><span class="pencil" aria-hidden="true">✎</span></button></h1>
     <form id="rename-form" hidden>
-      <input id="name-input" maxlength="100" placeholder="Checklist" aria-label="List name" autocomplete="off" enterkeyhint="done">
+      <input id="name-input" maxlength="100" placeholder="Name this list to enable sharing" aria-label="List name" autocomplete="off" enterkeyhint="done">
     </form>
     <button id="share" class="primary" type="button">Share</button>
   </header>
-  <button id="name-hint" type="button" hidden>✎ Name this list</button>
+  <button id="name-hint" type="button" hidden>✎ Name this list to enable sharing</button>
   <form id="form">
     <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" autocomplete="off" enterkeyhint="done">
     <button class="primary">Add</button>
@@ -106,7 +108,7 @@
   let listId, name = '', items = [], version = null;
   let renaming = false;
   let deleted = false, deletedBy = '';
-  let startedHere = false; // a new list, not one opened from a link: suggest naming it
+  let askName = false; // a new list, not one opened from a link: ask for its name once loaded
   let fresh = new Set(); // ids of items someone else just changed, highlighted once
   let toastTimer;
   let pending = 0;   // mutations in flight
@@ -120,7 +122,7 @@
   function resolveListId() {
     const param = tg.initDataUnsafe.start_param;
     if (param) return /^[0-9a-f]{32}$/.test(param) ? param : null;
-    startedHere = true;
+    askName = true;
     // A new list gets its id here and is stored when its first item is added.
     // sessionStorage keeps it across "Reload page".
     let id;
@@ -137,7 +139,7 @@
     clearTimeout(timer);
     showStatus(msg);
     $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = true;
-    $('rename').hidden = false;
+    $('title').hidden = false;
     $('rename').disabled = true;
     $('empty').hidden = $('actions').hidden = $('gone').hidden = $('name-hint').hidden = true;
   }
@@ -188,6 +190,9 @@
     $('rename').disabled = deleted;
     if (deleted) endRename(false);
     showNameHint();
+    // Shared messages carry the name, so a list needs one before it's shared.
+    $('share').disabled = !name;
+    $('share').title = name ? '' : 'Name the list to share it';
     $('gone').hidden = !deleted;
     $('gone-text').textContent = deletedBy ? `${deletedBy} deleted this list.` : 'This list was deleted.';
     // Only lists that exist on the server can be deleted.
@@ -231,7 +236,7 @@
       unchecked && 'unchecked ' + plural(unchecked, 'item'),
       edited && 'edited ' + plural(edited, 'item'),
       removed && 'removed ' + plural(removed, 'item'),
-      renamed && (data.name ? `renamed the list to “${data.name}”` : 'cleared the list name'),
+      renamed && `renamed the list to “${data.name}”`,
     ].filter(Boolean);
     if (!parts.length) return;
     // Removals and renames only show on the list, which records its last change.
@@ -288,14 +293,15 @@
   }
 
   function showNameHint() {
-    $('name-hint').hidden = !startedHere || !!name || renaming || deleted || stopped;
+    // version is null until the list has loaded: don't flash it on named lists.
+    $('name-hint').hidden = !!name || version === null || renaming || deleted || stopped;
   }
 
   function startRename() {
     renaming = true;
     showNameHint();
     $('name-input').value = name;
-    $('rename').hidden = true;
+    $('title').hidden = true;
     $('rename-form').hidden = false;
     $('name-input').focus();
     $('name-input').select();
@@ -305,9 +311,10 @@
     if (!renaming) return;
     renaming = false;
     $('rename-form').hidden = true;
-    $('rename').hidden = false;
+    $('title').hidden = false;
     const value = $('name-input').value.trim().replace(/\s+/g, ' ');
-    if (!save || value === name) return showNameHint();
+    // An empty name is refused by the server; keep the current one.
+    if (!save || !value || value === name) return showNameHint();
     mutate(() => { name = value; },
            () => api('PATCH', `/lists/${listId}`, { name: value }));
   }
@@ -343,6 +350,8 @@
           deleted = data.deleted;
           deletedBy = data.updated_by !== tg.initDataUnsafe.user?.id ? data.updated_by_name : '';
           render();
+          // A reload keeps the list, which may have a name by now.
+          if (askName) { askName = false; if (!name && !deleted) startRename(); }
         }
         if ($('status').dataset.offline) { delete $('status').dataset.offline; showStatus(''); }
       }
@@ -382,8 +391,9 @@
     items = [];
     name = '';
     deleted = false;
-    startedHere = true;
+    askName = false;
     render();
+    startRename();
     poll();
   }
 

@@ -183,8 +183,8 @@ def test_crud(client, auth):
     assert r.json == {"id": LIST, "name": "Weekend trip"}
     got = client.get(f"{url}?since={version}", headers=auth).json
     assert (got["name"], [i["text"] for i in got["items"]]) == ("Weekend trip", ["eggs"])
-    client.patch(url, json={"name": ""}, headers=auth)
-    assert client.get(url, headers=auth).json["name"] == ""
+    assert client.patch(url, json={"name": " "}, headers=auth).status_code == 400
+    assert client.get(url, headers=auth).json["name"] == "Weekend trip"
 
 
 def test_delete_list(client, auth):
@@ -223,7 +223,7 @@ def test_validation(client, auth):
     path = "/items/" + "0" * 28
     for body in ({}, {"done": "yes"}, {"list_id": "x"}):
         assert client.patch(path, json=body, headers=auth).status_code == 400
-    for body in ({}, {"name": 5}, {"name": "x" * 101}, []):
+    for body in ({}, {"name": 5}, {"name": ""}, {"name": " \n "}, {"name": "x" * 101}, []):
         assert client.patch(f"/lists/{LIST}", json=body, headers=auth).status_code == 400
 
 

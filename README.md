@@ -7,19 +7,20 @@ standard, Firestore storage, and a single static `index.html`.
 
 Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 
-- **Start a list:** opening the app without a list link starts a new, empty list. It's saved
-  when you add the first item.
+- **Start a list:** opening the app without a list link starts a new, empty list and asks
+  for its name. It's saved when you name it or add the first item.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
   then only says who deleted it and offers to start a new list. This can't be undone.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
-  Clear it to go back to "Checklist". A new list suggests this with **Name this list** until
-  it has a name.
-- **Share the list:** tap **Share** and pick a chat; the message includes the list's name.
-  Everyone who opens that link sees and edits the same list. Changes appear for everyone
-  within about 5 seconds, highlighted, with a note saying who made them.
+  A name can be changed but not removed. Until a list has one,
+  **Name this list to enable sharing** below the title reminds you.
+- **Share the list:** tap **Share** and pick a chat (a list needs a name first); the message
+  includes the list's name. Everyone who opens that link sees and edits the same list.
+  Changes appear for everyone within about 5 seconds, highlighted, with a note saying who
+  made them.
 
 Anyone with the link can edit the list, so share it only with people you trust. They also see
 your Telegram @username (or first name, if you have none) on the changes you make. There is
@@ -210,7 +211,7 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 | Call | Body | Result |
 | --- | --- | --- |
 | `GET /lists/:id[?since=version]` | | list with its name and last change, or 204 if unchanged |
-| `PATCH /lists/:id` | `{"name"}` | the list's id and name; `""` clears it; creates the list if needed |
+| `PATCH /lists/:id` | `{"name"}` | the list's id and name (1-100 characters); creates the list if needed |
 | `POST /lists/:id/items` | `{"text"}` | 201 and the item; creates the list if needed |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `DELETE /items/:id` | | 204 |
