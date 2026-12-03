@@ -49,6 +49,15 @@
   li:nth-child(3) .bone { margin-right: 20%; }
   @keyframes pulse { 50% { opacity: .4; } }
   @media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
+  /* Changes made by someone else */
+  li.fresh, h1.fresh { animation: fresh 2.5s ease-out; }
+  @keyframes fresh { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } }
+  #toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 1;
+           max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 10px; transform: translateX(-50%);
+           background: var(--text); color: var(--bg); font-size: 15px; text-align: center;
+           opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #toast.show { opacity: .92; }
+  @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
   #status { color: var(--danger); }
 </style>
@@ -72,6 +81,7 @@
   </ul>
   <p id="empty" hidden>Nothing here yet. Add the first item.</p>
 </main>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
   // Set these to your bot's username and the app short name from /newapp.
   const BOT = 'V1KListBot';
@@ -82,6 +92,8 @@
   const $ = id => document.getElementById(id);
   let listId, name = '', items = [], version = null;
   let renaming = false;
+  let fresh = new Set(); // ids of items someone else just changed, highlighted once
+  let toastTimer;
   let pending = 0;   // mutations in flight
   let epoch = 0;     // bumped by each mutation; outdates polls already in flight
   let timer, polling = false, stopped = false;
@@ -135,7 +147,7 @@
     ul.removeAttribute('aria-busy');
     ul.replaceChildren(...items.map(item => {
       const li = document.createElement('li');
-      li.className = item.done ? 'done' : '';
+      li.className = (item.done ? 'done' : '') + (fresh.has(item.id) ? ' fresh' : '');
       const label = document.createElement('label');
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -156,6 +168,61 @@
     }));
     ul.hidden = !items.length;
     $('empty').hidden = !!items.length;
+    fresh.clear();
+  }
+
+  function toast(msg) {
+    $('toast').textContent = msg;
+    $('toast').classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3000);
+  }
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  // Compares fetched data with what is on screen. Local changes are already on
+  // screen (optimistic), so any difference came from someone else.
+  function noticeChanges(data) {
+    const me = tg.initDataUnsafe.user?.id;
+    const before = new Map(items.map(i => [i.id, i]));
+    const after = new Set(data.items.map(i => i.id));
+    const who = new Set();
+    let added = 0, checked = 0, unchecked = 0, edited = 0;
+    for (const item of data.items) {
+      const was = before.get(item.id);
+      if (item.updated_by === me || (was && was.text === item.text && was.done === item.done)) continue;
+      fresh.add(item.id);
+      who.add(item.updated_by_name);
+      if (!was) added++;
+      else if (was.text !== item.text) edited++;
+      else if (item.done) checked++;
+      else unchecked++;
+    }
+    const removed = items.filter(i => !after.has(i.id) && !i.id.startsWith('tmp-')).length;
+    const renamed = data.name !== name;
+    const parts = [
+      added && 'added ' + plural(added, 'item'),
+      checked && 'checked off ' + plural(checked, 'item'),
+      unchecked && 'unchecked ' + plural(unchecked, 'item'),
+      edited && 'edited ' + plural(edited, 'item'),
+      removed && 'removed ' + plural(removed, 'item'),
+      renamed && (data.name ? `renamed the list to “${data.name}”` : 'cleared the list name'),
+    ].filter(Boolean);
+    if (!parts.length) return;
+    // Removals and renames only show on the list, which records its last change.
+    if (data.updated_by !== me) who.add(data.updated_by_name);
+    who.delete(undefined);
+    who.delete('');
+    const names = [...who];
+    const subject = !names.length ? 'Someone' : names.length === 1 ? names[0] : names[0] + ' and others';
+    if (renamed) {
+      const h1 = $('name').closest('h1');
+      h1.classList.remove('fresh');
+      void h1.offsetWidth; // restart the animation
+      h1.classList.add('fresh');
+    }
+    toast(subject + ' ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0]) + '.');
+    tg.HapticFeedback?.notificationOccurred('success');
   }
 
   // Applies an optimistic change, then syncs with the server either way.
@@ -237,6 +304,8 @@
         again = !pending;
       } else {
         if (data) {
+          // Not on the first load, nor on a refetch that undoes a failed change.
+          if (version !== null) noticeChanges(data);
           version = data.version;
           name = data.name;
           items = data.items;

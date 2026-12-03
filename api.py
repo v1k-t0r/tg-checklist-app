@@ -36,7 +36,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         if scheme.lower() != "tma":
             abort(401, "missing init data")
         try:
-            g.user_id = validate_init_data(init_data, bot_token, max_age, time.time())
+            g.user_id, g.user_name = validate_init_data(init_data, bot_token, max_age, time.time())
         except AuthError as e:
             abort(401, str(e))
         limiter.check_request(g.user_id, "read" if request.method == "GET" else "write")
@@ -76,6 +76,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             return "", 204
         items = store.list_items(list_id) if version else []
         return jsonify(id=list_id, name=info["name"], version=version,
+                       updated_by=info["updated_by"], updated_by_name=info["updated_by_name"],
                        items=[to_json(i) for i in items])
 
     @app.patch("/lists/<list_id>")
@@ -90,7 +91,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             abort(400, f"name must be at most {MAX_NAME} characters")
         check_new_list(list_id)
         limiter.reserve_writes(1)  # the list document only
-        if store.rename_list(list_id, name, utcnow()):
+        if store.rename_list(list_id, name, change()):
             limiter.list_created(g.user_id)
         return jsonify(id=list_id, name=name)
 
@@ -108,9 +109,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             "list_id": list_id,
             "text": clean_text(json_body().get("text")),
             "done": False,
-            "updated_by": g.user_id,
-            "updated_at": now,
-        }
+        } | change(now)
         check_new_list(list_id)
         limiter.reserve_writes(WRITES_PER_CHANGE)
         if store.add_item(item):
@@ -130,7 +129,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             changes["done"] = body["done"]
         if not changes:
             abort(400, "nothing to update")
-        changes |= {"updated_by": g.user_id, "updated_at": utcnow()}
+        changes |= change()
         limiter.reserve_writes(WRITES_PER_CHANGE)
         return jsonify(to_json(store.patch_item(item_id, changes)))
 
@@ -138,7 +137,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
     def delete_item(item_id):
         check_id(ITEM_ID, item_id)
         limiter.reserve_writes(WRITES_PER_CHANGE)
-        store.delete_item(item_id, utcnow())
+        store.delete_item(item_id, change())
         return "", 204
 
     @app.get("/_ah/warmup")
@@ -153,6 +152,12 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
                 return f.read()
 
     return app
+
+
+def change(now=None):
+    """Who changed an item or a list, and when."""
+    return {"updated_by": g.user_id, "updated_by_name": g.user_name,
+            "updated_at": now or utcnow()}
 
 
 def utcnow():

@@ -18,6 +18,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 NOW = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=timezone.utc)
+BY = {"updated_by": 42, "updated_by_name": "@ann", "updated_at": NOW}
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def auth():
 
 def new_item(list_id="L", item_id=None, text="milk"):
     return {"id": item_id or secrets.token_hex(14), "list_id": list_id, "text": text,
-            "done": False, "updated_by": 42, "updated_at": NOW}
+            "done": False} | BY
 
 
 def meta(store, list_id="L"):
@@ -56,17 +57,19 @@ def test_add_creates_list_and_round_trips(store):
     assert store.add_item(item) is True
     assert store.add_item(new_item(item_id="b", text="eggs")) is False
     assert store.list_items("L")[0] == item
-    assert meta(store) == {"id": "L", "version": 2, "item_count": 2, "updated_at": NOW}
+    assert meta(store) == {"id": "L", "version": 2, "item_count": 2} | BY
 
 
 def test_rename(store):
-    assert store.list_info("L") == {"version": 0, "name": ""}
-    assert store.rename_list("L", "Trip", NOW) is True
-    assert meta(store) == {"id": "L", "name": "Trip", "version": 1, "item_count": 0,
-                           "updated_at": NOW}
+    assert store.list_info("L") == {"version": 0, "name": "", "updated_by": None,
+                                    "updated_by_name": ""}
+    assert store.rename_list("L", "Trip", BY) is True
+    assert meta(store) == {"id": "L", "name": "Trip", "version": 1, "item_count": 0} | BY
     assert store.add_item(new_item()) is False
-    assert store.rename_list("L", "Trip 2", NOW) is False
-    assert store.list_info("L") == {"version": 3, "name": "Trip 2"}
+    bob = {"updated_by": 7, "updated_by_name": "Bob", "updated_at": NOW}
+    assert store.rename_list("L", "Trip 2", bob) is False
+    assert store.list_info("L") == {"version": 3, "name": "Trip 2", "updated_by": 7,
+                                    "updated_by_name": "Bob"}
     assert meta(store)["item_count"] == 1
 
 
@@ -83,24 +86,25 @@ def test_patch(store):
     item = new_item(item_id="i")
     store.add_item(item)
     later = NOW + timedelta(seconds=1)
-    changes = {"done": True, "updated_by": 7, "updated_at": later}
+    by = {"updated_by": 7, "updated_by_name": "Bob", "updated_at": later}
+    changes = {"done": True} | by
     assert store.patch_item("i", changes) == item | changes
     assert store.list_items("L") == [item | changes]
-    assert meta(store) == {"id": "L", "version": 2, "item_count": 1, "updated_at": later}
+    assert meta(store) == {"id": "L", "version": 2, "item_count": 1} | by
 
 
 def test_delete(store):
     store.add_item(new_item(item_id="i"))
-    store.delete_item("i", NOW)
+    store.delete_item("i", BY | {"updated_by": 7})
     assert store.list_items("L") == []
-    assert (meta(store)["version"], meta(store)["item_count"]) == (2, 0)
+    assert (meta(store)["version"], meta(store)["item_count"], meta(store)["updated_by"]) == (2, 0, 7)
 
 
 def test_missing_item(store):
     with pytest.raises(NotFound):
-        store.patch_item("nope", {"done": True, "updated_at": NOW})
+        store.patch_item("nope", {"done": True} | BY)
     with pytest.raises(NotFound):
-        store.delete_item("nope", NOW)
+        store.delete_item("nope", BY)
     assert meta(store) is None
 
 
@@ -110,7 +114,7 @@ def test_list_full(store, monkeypatch):
     with pytest.raises(ListFull):
         store.add_item(new_item())
     assert meta(store)["version"] == 1
-    store.delete_item("a", NOW)
+    store.delete_item("a", BY)
     store.add_item(new_item())
 
 
@@ -141,7 +145,7 @@ def test_concurrent_adds_respect_limit(store, monkeypatch):
 def test_concurrent_delete_counts_once(store):
     store.add_item(new_item(item_id="i"))
     store.add_item(new_item(item_id="j"))
-    results = run_concurrently(lambda _: store.delete_item("i", NOW), range(3))
+    results = run_concurrently(lambda _: store.delete_item("i", BY), range(3))
     assert sorted(type(r).__name__ for r in results) == ["NoneType", "NotFound", "NotFound"]
     assert meta(store)["item_count"] == 1
 

@@ -14,11 +14,13 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Delete an item:** tap **×**.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
   Clear it to go back to "Checklist".
-- **Share the list:** tap **Share** and pick a chat; the message includes the list's name. Everyone who opens that link sees and
-  edits the same list; changes appear for everyone within about 5 seconds.
+- **Share the list:** tap **Share** and pick a chat; the message includes the list's name.
+  Everyone who opens that link sees and edits the same list. Changes appear for everyone
+  within about 5 seconds, highlighted, with a note saying who made them.
 
-Anyone with the link can edit the list, so share it only with people you trust. There is no
-way to revoke a link: start a new list instead. A list only stays reachable through its link,
+Anyone with the link can edit the list, so share it only with people you trust. They also see
+your Telegram @username (or first name, if you have none) on the changes you make. There is
+no way to revoke a link: start a new list instead. A list only stays reachable through its link,
 so keep the shared message, or pin it. Opening the app from the bot without a link starts a
 new list.
 
@@ -204,7 +206,7 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 
 | Call | Body | Result |
 | --- | --- | --- |
-| `GET /lists/:id[?since=version]` | | list with its name, or 204 if unchanged |
+| `GET /lists/:id[?since=version]` | | list with its name and last change, or 204 if unchanged |
 | `PATCH /lists/:id` | `{"name"}` | the list's id and name; `""` clears it; creates the list if needed |
 | `POST /lists/:id/items` | `{"text"}` | 201 and the item; creates the list if needed |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |

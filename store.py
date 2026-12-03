@@ -1,7 +1,11 @@
 """Firestore storage.
 
-lists/{id}: id, name (absent until renamed), version, item_count, updated_at
-items/{id}: id, list_id, text, done, updated_by, updated_at
+lists/{id}: id, name (absent until renamed), version, item_count, and the last change:
+            updated_by, updated_by_name, updated_at
+items/{id}: id, list_id, text, done, updated_by, updated_by_name, updated_at
+
+updated_by_name is the Telegram "@username" or first name, shown to others
+with the list's link.
 
 Each change to a list's items bumps lists.version in the same transaction, so
 an unchanged poll costs one document read instead of one per item.
@@ -47,10 +51,12 @@ class FirestoreStore:
         return doc.get("version") if doc.exists else 0
 
     def list_info(self, list_id):
-        """The list's version and name; version 0 for a list that doesn't exist."""
+        """Version, name and last change; version 0 for a list that doesn't exist."""
         doc = self._list(list_id).get()
         lst = doc.to_dict() if doc.exists else {}
-        return {"version": lst.get("version", 0), "name": lst.get("name", "")}
+        return {"version": lst.get("version", 0), "name": lst.get("name", ""),
+                "updated_by": lst.get("updated_by"),
+                "updated_by_name": lst.get("updated_by_name", "")}
 
     def list_items(self, list_id):
         query = self.db.collection("items").where(
@@ -75,14 +81,14 @@ class FirestoreStore:
                 "id": item["list_id"],
                 "version": lst["version"] + 1,
                 "item_count": lst["item_count"] + 1,
-                "updated_at": item["updated_at"],
+                **_change(item),
             }, merge=True)  # keep the name
             tx.create(self._item(item["id"]), item)
             return not doc.exists
 
         return self._run(txn)
 
-    def rename_list(self, list_id, name, now):
+    def rename_list(self, list_id, name, change):
         """Returns True if the list was created."""
         ref = self._list(list_id)
 
@@ -95,7 +101,7 @@ class FirestoreStore:
                 "name": name,
                 "version": lst["version"] + 1,
                 "item_count": lst["item_count"],
-                "updated_at": now,
+                **_change(change),
             })
             return not doc.exists
 
@@ -108,19 +114,19 @@ class FirestoreStore:
         def txn(tx):
             item = self._get(ref, tx) | changes
             tx.update(ref, changes)
-            self._bump(tx, item["list_id"], changes["updated_at"])
+            self._bump(tx, item["list_id"], changes)
             return item
 
         return self._run(txn)
 
-    def delete_item(self, item_id, now):
+    def delete_item(self, item_id, change):
         ref = self._item(item_id)
 
         @firestore.transactional
         def txn(tx):
             item = self._get(ref, tx)
             tx.delete(ref)
-            self._bump(tx, item["list_id"], now, count=-1)
+            self._bump(tx, item["list_id"], change, count=-1)
 
         self._run(txn)
 
@@ -131,9 +137,13 @@ class FirestoreStore:
             raise NotFound
         return doc.to_dict()
 
-    def _bump(self, tx, list_id, now, count=0):
+    def _bump(self, tx, list_id, change, count=0):
         tx.update(self._list(list_id), {
             "version": firestore.Increment(1),
             "item_count": firestore.Increment(count),
-            "updated_at": now,
+            **_change(change),
         })
+
+
+def _change(fields):
+    return {k: fields[k] for k in ("updated_by", "updated_by_name", "updated_at")}

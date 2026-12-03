@@ -6,17 +6,24 @@ https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
 import hashlib
 import hmac
 import json
+from typing import NamedTuple
 from urllib.parse import parse_qsl
 
 CLOCK_SKEW = 300  # seconds auth_date may lie in the future
+MAX_NAME = 64     # characters of the display name kept
 
 
 class AuthError(Exception):
     pass
 
 
-def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float) -> int:
-    """Return the Telegram user id, or raise AuthError."""
+class User(NamedTuple):
+    id: int
+    name: str  # "@username", or the first name for users without one
+
+
+def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float) -> User:
+    """Return the Telegram user, or raise AuthError."""
     try:
         pairs = parse_qsl(
             init_data, keep_blank_values=True, strict_parsing=True, errors="strict"
@@ -37,11 +44,21 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float)
 
     try:
         age = now - int(fields["auth_date"])
-        user_id = json.loads(fields["user"])["id"]
+        user = json.loads(fields["user"])
+        user_id = user["id"]
     except (KeyError, TypeError, ValueError):
         raise AuthError("invalid init data")
     if age > max_age or age < -CLOCK_SKEW:
         raise AuthError("stale init data")
     if type(user_id) is not int:
         raise AuthError("invalid init data")
-    return user_id
+    return User(user_id, display_name(user))
+
+
+def display_name(user):
+    username, first = user.get("username"), user.get("first_name")
+    if isinstance(username, str) and username:
+        name = "@" + username
+    else:
+        name = " ".join(first.split()) if isinstance(first, str) else ""
+    return name[:MAX_NAME]

@@ -25,46 +25,49 @@ def sign(token=TOKEN, **fields):
 
 class MemoryStore:
     def __init__(self):
-        self.versions, self.names, self.items = {}, {}, {}
+        self.versions, self.names, self.changes, self.items = {}, {}, {}, {}
 
     def list_version(self, list_id):
         return self.versions.get(list_id, 0)
 
     def list_info(self, list_id):
-        return {"version": self.list_version(list_id), "name": self.names.get(list_id, "")}
+        by = self.changes.get(list_id, {})
+        return {"version": self.list_version(list_id), "name": self.names.get(list_id, ""),
+                "updated_by": by.get("updated_by"), "updated_by_name": by.get("updated_by_name", "")}
 
-    def rename_list(self, list_id, name, now):
+    def rename_list(self, list_id, name, change):
         created = self.list_version(list_id) == 0
         self.names[list_id] = name
-        self._bump(list_id)
+        self._bump(list_id, change)
         return created
 
     def list_items(self, list_id):
         return sorted((i for i in self.items.values() if i["list_id"] == list_id),
                       key=lambda i: i["id"])
 
-    def _bump(self, list_id):
+    def _bump(self, list_id, change):
         self.versions[list_id] = self.list_version(list_id) + 1
+        self.changes[list_id] = change
 
     def add_item(self, item):
         if len(self.list_items(item["list_id"])) >= store_module.MAX_ITEMS:
             raise store_module.ListFull
         created = self.list_version(item["list_id"]) == 0
         self.items[item["id"]] = item
-        self._bump(item["list_id"])
+        self._bump(item["list_id"], item)
         return created
 
     def patch_item(self, item_id, changes):
         if item_id not in self.items:
             raise store_module.NotFound
         self.items[item_id] = self.items[item_id] | changes
-        self._bump(self.items[item_id]["list_id"])
+        self._bump(self.items[item_id]["list_id"], changes)
         return self.items[item_id]
 
-    def delete_item(self, item_id, now):
+    def delete_item(self, item_id, change):
         if item_id not in self.items:
             raise store_module.NotFound
-        self._bump(self.items.pop(item_id)["list_id"])
+        self._bump(self.items.pop(item_id)["list_id"], change)
 
 
 @pytest.fixture
@@ -84,7 +87,17 @@ def check(init_data, now=None):
 
 
 def test_valid():
-    assert check(sign()) == 42
+    assert check(sign()) == (42, "")
+
+
+@pytest.mark.parametrize("user,name", [
+    ({"id": 1, "username": "ann", "first_name": "Ann"}, "@ann"),
+    ({"id": 1, "username": "", "first_name": " Ann \n Lee "}, "Ann Lee"),
+    ({"id": 1, "first_name": "x" * 100}, "x" * 64),
+    ({"id": 1, "username": 5, "first_name": None}, ""),
+])
+def test_user_name(user, name):
+    assert check(sign(user=json.dumps(user))) == (1, name)
 
 
 @pytest.mark.parametrize("bad", [
@@ -121,7 +134,9 @@ def test_auth_required(client, method, path):
 
 def test_crud(client, auth):
     url = f"/lists/{LIST}"
-    assert client.get(url, headers=auth).json == {"id": LIST, "name": "", "version": 0, "items": []}
+    assert client.get(url, headers=auth).json == {"id": LIST, "name": "", "version": 0,
+                                                  "updated_by": None, "updated_by_name": "",
+                                                  "items": []}
 
     r = client.post(url + "/items", json={"text": "  milk "}, headers=auth)
     assert r.status_code == 201
@@ -138,7 +153,10 @@ def test_crud(client, auth):
     assert r.json["done"] is True
     assert client.get(f"{url}?since={got['version']}", headers=auth).status_code == 200
 
-    assert client.delete(f"/items/{item['id']}", headers=auth).status_code == 204
+    ann = {"Authorization": "tma " + sign(user='{"id":7,"username":"ann"}')}
+    assert client.delete(f"/items/{item['id']}", headers=ann).status_code == 204
+    got = client.get(url, headers=auth).json
+    assert (got["updated_by"], got["updated_by_name"]) == (7, "@ann")
     assert client.delete(f"/items/{item['id']}", headers=auth).status_code == 404
     assert [i["text"] for i in client.get(url, headers=auth).json["items"]] == ["eggs"]
 
@@ -154,8 +172,8 @@ def test_crud(client, auth):
 def test_rename_new_list(client, auth):
     url = "/lists/" + "cd" * 16
     assert client.patch(url, json={"name": "Trip"}, headers=auth).status_code == 200
-    assert client.get(url, headers=auth).json == {"id": "cd" * 16, "name": "Trip", "version": 1,
-                                                  "items": []}
+    got = client.get(url, headers=auth).json
+    assert (got["name"], got["version"], got["updated_by"], got["items"]) == ("Trip", 1, 42, [])
 
 
 def test_validation(client, auth):
