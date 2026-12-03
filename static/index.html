@@ -43,8 +43,11 @@
   li + li { border-top: 1px solid var(--line); }
   li label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0 12px 14px; cursor: pointer; }
   li input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
-  li span { min-width: 0; overflow-wrap: anywhere; }
-  li.done span { color: var(--hint); text-decoration: line-through; }
+  li .body { min-width: 0; display: flex; flex-direction: column; }
+  li .text { overflow-wrap: anywhere; }
+  li.done .text { color: var(--hint); text-decoration: line-through; }
+  /* Who checked the item off */
+  li .by { margin-top: 2px; color: var(--hint); font-size: 12px; opacity: .8; overflow-wrap: anywhere; }
   li button { flex: none; width: 48px; align-self: stretch; color: var(--hint); font-size: 20px; }
   .bone { flex: 1; height: 14px; margin: 0 14px; border-radius: 7px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
   li:nth-child(2) .bone { margin-right: 35%; }
@@ -170,9 +173,21 @@
       box.checked = item.done;
       box.disabled = !!item.saving;
       box.onchange = () => toggle(item, box.checked);
+      const body = document.createElement('span');
+      body.className = 'body';
       const span = document.createElement('span');
+      span.className = 'text';
       span.textContent = item.text;
-      label.append(box, span);
+      body.append(span);
+      // updated_by_name is whoever changed the item last, which for a checked
+      // item is who checked it: the app only changes items by ticking them.
+      if (item.done && item.updated_by_name) {
+        const by = document.createElement('small');
+        by.className = 'by';
+        by.textContent = item.updated_by_name;
+        body.append(by);
+      }
+      label.append(box, body);
       const del = document.createElement('button');
       del.type = 'button';
       del.textContent = '×';
@@ -279,9 +294,16 @@
     return true;
   }
 
+  // How the server names this user (auth.py display_name).
+  function myName() {
+    const u = tg.initDataUnsafe.user || {};
+    return (u.username ? '@' + u.username : (u.first_name || '').split(/\s+/).filter(Boolean).join(' ')).slice(0, 64);
+  }
+
   function toggle(item, done) {
     tg.HapticFeedback?.impactOccurred('light');
-    mutate(() => { items = items.map(i => i.id === item.id ? { ...i, done } : i); },
+    const change = { done, updated_by: tg.initDataUnsafe.user?.id, updated_by_name: myName() };
+    mutate(() => { items = items.map(i => i.id === item.id ? { ...i, ...change } : i); },
            () => api('PATCH', '/items/' + item.id, { done }));
   }
 
