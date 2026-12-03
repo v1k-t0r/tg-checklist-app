@@ -1,6 +1,7 @@
 """Firestore storage.
 
-lists/{id}: id, name (absent until renamed), version, item_count, and the last change:
+lists/{id}: id, name (absent until renamed), version, item_count, deleted (set once
+            the list is deleted, with no items left), and the last change:
             updated_by, updated_by_name, updated_at
 items/{id}: id, list_id, text, done, updated_by, updated_by_name, updated_at
 
@@ -25,6 +26,10 @@ class NotFound(Exception):
 
 class ListFull(Exception):
     pass
+
+
+class Gone(Exception):
+    """The list was deleted."""
 
 
 class FirestoreStore:
@@ -55,6 +60,7 @@ class FirestoreStore:
         doc = self._list(list_id).get()
         lst = doc.to_dict() if doc.exists else {}
         return {"version": lst.get("version", 0), "name": lst.get("name", ""),
+                "deleted": lst.get("deleted", False),
                 "updated_by": lst.get("updated_by"),
                 "updated_by_name": lst.get("updated_by_name", "")}
 
@@ -75,6 +81,8 @@ class FirestoreStore:
         def txn(tx):
             doc = ref.get(transaction=tx)
             lst = doc.to_dict() if doc.exists else {"version": 0, "item_count": 0}
+            if lst.get("deleted"):
+                raise Gone
             if lst["item_count"] >= MAX_ITEMS:
                 raise ListFull
             tx.set(ref, {
@@ -96,6 +104,8 @@ class FirestoreStore:
         def txn(tx):
             doc = ref.get(transaction=tx)
             lst = doc.to_dict() if doc.exists else {"version": 0, "item_count": 0}
+            if lst.get("deleted"):
+                raise Gone
             tx.set(ref, {
                 "id": list_id,
                 "name": name,
@@ -106,6 +116,29 @@ class FirestoreStore:
             return not doc.exists
 
         return self._run(txn)
+
+    def delete_list(self, list_id, change):
+        """Delete all items, and keep the list as a record that it was deleted."""
+        ref = self._list(list_id)
+        query = self.db.collection("items").where(filter=FieldFilter("list_id", "==", list_id))
+
+        @firestore.transactional
+        def txn(tx):
+            lst = self._get(ref, tx)
+            if lst.get("deleted"):
+                return
+            for doc in query.stream(transaction=tx):
+                tx.delete(doc.reference)
+            tx.set(ref, {
+                "id": list_id,
+                **({"name": lst["name"]} if "name" in lst else {}),
+                "deleted": True,
+                "version": lst["version"] + 1,
+                "item_count": 0,
+                **_change(change),
+            })
+
+        self._run(txn)
 
     def patch_item(self, item_id, changes):
         ref = self._item(item_id)

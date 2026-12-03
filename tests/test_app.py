@@ -26,6 +26,7 @@ def sign(token=TOKEN, **fields):
 class MemoryStore:
     def __init__(self):
         self.versions, self.names, self.changes, self.items = {}, {}, {}, {}
+        self.deleted = set()
 
     def list_version(self, list_id):
         return self.versions.get(list_id, 0)
@@ -33,9 +34,12 @@ class MemoryStore:
     def list_info(self, list_id):
         by = self.changes.get(list_id, {})
         return {"version": self.list_version(list_id), "name": self.names.get(list_id, ""),
+                "deleted": list_id in self.deleted,
                 "updated_by": by.get("updated_by"), "updated_by_name": by.get("updated_by_name", "")}
 
     def rename_list(self, list_id, name, change):
+        if list_id in self.deleted:
+            raise store_module.Gone
         created = self.list_version(list_id) == 0
         self.names[list_id] = name
         self._bump(list_id, change)
@@ -50,6 +54,8 @@ class MemoryStore:
         self.changes[list_id] = change
 
     def add_item(self, item):
+        if item["list_id"] in self.deleted:
+            raise store_module.Gone
         if len(self.list_items(item["list_id"])) >= store_module.MAX_ITEMS:
             raise store_module.ListFull
         created = self.list_version(item["list_id"]) == 0
@@ -63,6 +69,16 @@ class MemoryStore:
         self.items[item_id] = self.items[item_id] | changes
         self._bump(self.items[item_id]["list_id"], changes)
         return self.items[item_id]
+
+    def delete_list(self, list_id, change):
+        if list_id not in self.versions:
+            raise store_module.NotFound
+        if list_id in self.deleted:
+            return
+        for item in self.list_items(list_id):
+            del self.items[item["id"]]
+        self.deleted.add(list_id)
+        self._bump(list_id, change)
 
     def delete_item(self, item_id, change):
         if item_id not in self.items:
@@ -124,6 +140,7 @@ def test_stale_or_future(offset):
 
 @pytest.mark.parametrize("method,path", [
     ("get", f"/lists/{LIST}"), ("patch", f"/lists/{LIST}"), ("post", f"/lists/{LIST}/items"),
+    ("delete", f"/lists/{LIST}"),
     ("patch", "/items/" + "0" * 28), ("delete", "/items/" + "0" * 28),
 ])
 def test_auth_required(client, method, path):
@@ -135,6 +152,7 @@ def test_auth_required(client, method, path):
 def test_crud(client, auth):
     url = f"/lists/{LIST}"
     assert client.get(url, headers=auth).json == {"id": LIST, "name": "", "version": 0,
+                                                  "deleted": False,
                                                   "updated_by": None, "updated_by_name": "",
                                                   "items": []}
 
@@ -167,6 +185,26 @@ def test_crud(client, auth):
     assert (got["name"], [i["text"] for i in got["items"]]) == ("Weekend trip", ["eggs"])
     client.patch(url, json={"name": ""}, headers=auth)
     assert client.get(url, headers=auth).json["name"] == ""
+
+
+def test_delete_list(client, auth):
+    url = f"/lists/{LIST}"
+    assert client.delete(url, headers=auth).status_code == 404  # never used
+    for text in ("a", "b"):
+        client.post(url + "/items", json={"text": text}, headers=auth)
+    other = "/lists/" + "cd" * 16
+    client.post(other + "/items", json={"text": "other"}, headers=auth)
+    client.patch(url, json={"name": "Trip"}, headers=auth)
+
+    ann = {"Authorization": "tma " + sign(user='{"id":7,"username":"ann"}')}
+    assert client.delete(url, headers=ann).status_code == 204
+    got = client.get(url, headers=auth).json
+    assert (got["deleted"], got["name"], got["items"], got["updated_by_name"]) == (True, "Trip", [], "@ann")
+    assert client.delete(url, headers=auth).status_code == 204  # already deleted
+    for r in (client.post(url + "/items", json={"text": "x"}, headers=auth),
+              client.patch(url, json={"name": "x"}, headers=auth)):
+        assert r.status_code == 410
+    assert [i["text"] for i in client.get(other, headers=auth).json["items"]] == ["other"]
 
 
 def test_rename_new_list(client, auth):

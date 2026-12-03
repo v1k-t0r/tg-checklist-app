@@ -9,7 +9,7 @@ from werkzeug.exceptions import HTTPException
 
 from auth import AuthError, validate_init_data
 from limits import Limited, Limiter
-from store import ListFull, NotFound
+from store import Gone, ListFull, NotFound
 
 MAX_TEXT = 500
 MAX_NAME = 100
@@ -60,6 +60,10 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         resp.headers["Retry-After"] = str(e.retry_after)
         return resp, 429
 
+    @app.errorhandler(Gone)
+    def gone(_):
+        return jsonify(error="list was deleted"), 410
+
     @app.errorhandler(ListFull)
     def list_full(_):
         return jsonify(error="list is full"), 409
@@ -75,7 +79,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         if request.args.get("since") == str(version):
             return "", 204
         items = store.list_items(list_id) if version else []
-        return jsonify(id=list_id, name=info["name"], version=version,
+        return jsonify(id=list_id, name=info["name"], version=version, deleted=info["deleted"],
                        updated_by=info["updated_by"], updated_by_name=info["updated_by_name"],
                        items=[to_json(i) for i in items])
 
@@ -94,6 +98,14 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         if store.rename_list(list_id, name, change()):
             limiter.list_created(g.user_id)
         return jsonify(id=list_id, name=name)
+
+    @app.delete("/lists/<list_id>")
+    def delete_list(list_id):
+        check_id(LIST_ID, list_id)
+        # Items added meanwhile are deleted too but not counted; a small undercount.
+        limiter.reserve_writes(len(store.list_items(list_id)) + 1)
+        store.delete_list(list_id, change())
+        return "", 204
 
     def check_new_list(list_id):
         # The list's version is only read when the user is out of new lists.

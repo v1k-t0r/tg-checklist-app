@@ -10,7 +10,7 @@ from google.cloud import firestore
 
 import store as store_module
 from api import create_app
-from store import FirestoreStore, ListFull, NotFound
+from store import FirestoreStore, Gone, ListFull, NotFound
 from test_app import TOKEN, sign, test_crud
 
 pytestmark = pytest.mark.skipif(
@@ -61,14 +61,14 @@ def test_add_creates_list_and_round_trips(store):
 
 
 def test_rename(store):
-    assert store.list_info("L") == {"version": 0, "name": "", "updated_by": None,
+    assert store.list_info("L") == {"version": 0, "name": "", "deleted": False, "updated_by": None,
                                     "updated_by_name": ""}
     assert store.rename_list("L", "Trip", BY) is True
     assert meta(store) == {"id": "L", "name": "Trip", "version": 1, "item_count": 0} | BY
     assert store.add_item(new_item()) is False
     bob = {"updated_by": 7, "updated_by_name": "Bob", "updated_at": NOW}
     assert store.rename_list("L", "Trip 2", bob) is False
-    assert store.list_info("L") == {"version": 3, "name": "Trip 2", "updated_by": 7,
+    assert store.list_info("L") == {"version": 3, "name": "Trip 2", "deleted": False, "updated_by": 7,
                                     "updated_by_name": "Bob"}
     assert meta(store)["item_count"] == 1
 
@@ -98,6 +98,26 @@ def test_delete(store):
     store.delete_item("i", BY | {"updated_by": 7})
     assert store.list_items("L") == []
     assert (meta(store)["version"], meta(store)["item_count"], meta(store)["updated_by"]) == (2, 0, 7)
+
+
+def test_delete_list(store):
+    with pytest.raises(NotFound):
+        store.delete_list("L", BY)
+    store.rename_list("L", "Trip", BY)
+    for item_id in ("a", "b"):
+        store.add_item(new_item(item_id=item_id))
+    store.add_item(new_item(list_id="other", item_id="z"))
+    bob = BY | {"updated_by": 7, "updated_by_name": "Bob"}
+    store.delete_list("L", bob)
+    assert store.list_items("L") == []
+    assert meta(store) == {"id": "L", "name": "Trip", "deleted": True, "version": 4,
+                           "item_count": 0} | bob
+    store.delete_list("L", BY)  # no-op
+    assert meta(store)["version"] == 4
+    for call in (lambda: store.add_item(new_item()), lambda: store.rename_list("L", "x", BY)):
+        with pytest.raises(Gone):
+            call()
+    assert len(store.list_items("other")) == 1
 
 
 def test_missing_item(store):

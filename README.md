@@ -12,6 +12,8 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
+- **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
+  then only says who deleted it and offers to start a new list. This can't be undone.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
   Clear it to go back to "Checklist".
 - **Share the list:** tap **Share** and pick a chat; the message includes the list's name.
@@ -211,6 +213,9 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 | `POST /lists/:id/items` | `{"text"}` | 201 and the item; creates the list if needed |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `DELETE /items/:id` | | 204 |
+| `DELETE /lists/:id` | | 204; deletes all items and marks the list deleted |
+
+Adding to or renaming a deleted list returns 410.
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
 access control. Limits: 200 items per list, 500 characters per item, 100 per list name.

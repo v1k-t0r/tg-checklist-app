@@ -59,6 +59,10 @@
   #toast.show { opacity: .92; }
   @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
+  #actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+  #actions button { padding: 10px 4px; color: var(--danger); }
+  #gone { text-align: center; margin: 32px 0; }
+  #gone p { color: var(--hint); }
   #status { color: var(--danger); }
 </style>
 </head>
@@ -80,6 +84,13 @@
     <li><div class="bone"></div></li><li><div class="bone"></div></li><li><div class="bone"></div></li>
   </ul>
   <p id="empty" hidden>Nothing here yet. Add the first item.</p>
+  <div id="actions" hidden>
+    <button id="delete" type="button">Delete list</button>
+  </div>
+  <section id="gone" hidden>
+    <p id="gone-text">This list was deleted.</p>
+    <button id="new-list" class="primary" type="button">Start a new list</button>
+  </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -92,6 +103,7 @@
   const $ = id => document.getElementById(id);
   let listId, name = '', items = [], version = null;
   let renaming = false;
+  let deleted = false, deletedBy = '';
   let fresh = new Set(); // ids of items someone else just changed, highlighted once
   let toastTimer;
   let pending = 0;   // mutations in flight
@@ -123,7 +135,7 @@
     $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = true;
     $('rename').hidden = false;
     $('rename').disabled = true;
-    $('empty').hidden = true;
+    $('empty').hidden = $('actions').hidden = $('gone').hidden = true;
   }
 
   async function api(method, path, body) {
@@ -166,8 +178,15 @@
       li.append(label, del);
       return li;
     }));
-    ul.hidden = !items.length;
-    $('empty').hidden = !!items.length;
+    ul.hidden = deleted || !items.length;
+    $('empty').hidden = deleted || !!items.length;
+    $('form').hidden = $('share').hidden = deleted;
+    $('rename').disabled = deleted;
+    if (deleted) endRename(false);
+    $('gone').hidden = !deleted;
+    $('gone-text').textContent = deletedBy ? `${deletedBy} deleted this list.` : 'This list was deleted.';
+    // Only lists that exist on the server can be deleted.
+    $('actions').hidden = deleted || !(version > 0 || items.length);
     fresh.clear();
   }
 
@@ -183,6 +202,7 @@
   // Compares fetched data with what is on screen. Local changes are already on
   // screen (optimistic), so any difference came from someone else.
   function noticeChanges(data) {
+    if (data.deleted) return; // the page says so instead
     const me = tg.initDataUnsafe.user?.id;
     const before = new Map(items.map(i => [i.id, i]));
     const after = new Set(data.items.map(i => i.id));
@@ -237,7 +257,8 @@
     } catch (e) {
       version = null; // force a full refetch, undoing the optimistic change
       // 404 on an item: someone else already deleted it.
-      if (!stopped && e.status !== 404) {
+      // 410: the list was deleted; the refetch shows that.
+      if (!stopped && e.status !== 404 && e.status !== 410) {
         showStatus(e.status === 409 ? 'This list is full.'
                    : e.status === 429 ? e.message : "Couldn't save that change.");
         tg.HapticFeedback?.notificationOccurred('error');
@@ -309,6 +330,8 @@
           version = data.version;
           name = data.name;
           items = data.items;
+          deleted = data.deleted;
+          deletedBy = data.updated_by !== tg.initDataUnsafe.user?.id ? data.updated_by_name : '';
           render();
         }
         if ($('status').dataset.offline) { delete $('status').dataset.offline; showStatus(''); }
@@ -322,6 +345,35 @@
       polling = false;
     }
     if (!stopped) timer = setTimeout(poll, again ? 0 : POLL_MS);
+  }
+
+  function confirmThen(message, action) {
+    try {
+      tg.showConfirm(message, ok => { if (ok) action(); });
+    } catch { // Telegram before 6.2
+      if (confirm(message)) action();
+    }
+  }
+
+  function deleteList() {
+    confirmThen('Delete this list for everyone with the link? This cannot be undone.', () => {
+      tg.HapticFeedback?.notificationOccurred('warning');
+      mutate(() => { deleted = true; deletedBy = ''; items = []; },
+             () => api('DELETE', `/lists/${listId}`));
+    });
+  }
+
+  // A fresh, unsaved list, as when the app is opened without a link.
+  function newList() {
+    listId = newId();
+    try { sessionStorage.setItem('listId', listId); } catch {}
+    epoch++;
+    version = null;
+    items = [];
+    name = '';
+    deleted = false;
+    render();
+    poll();
   }
 
   function share() {
@@ -343,6 +395,8 @@
     if (!listId) return fatal('This checklist link is not valid.');
     $('share').onclick = share;
     $('rename').onclick = startRename;
+    $('delete').onclick = deleteList;
+    $('new-list').onclick = newList;
     $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };
     $('name-input').onblur = () => endRename(true);
     $('name-input').onkeydown = e => { if (e.key === 'Escape') endRename(false); };
