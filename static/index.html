@@ -376,10 +376,25 @@
     poll();
   }
 
-  function share() {
+  // A message from the bot, which it edits when the list is renamed or deleted.
+  // Falls back to a plain link on older Telegram apps or if that fails.
+  async function share() {
     if (BOT === 'YOUR_BOT' || APP === 'YOUR_APP') {
       tg.showAlert('Set BOT and APP in static/index.html to enable sharing.');
       return;
+    }
+    if (tg.isVersionAtLeast('8.0')) {
+      $('share').disabled = true;
+      try {
+        const { id } = await api('POST', `/lists/${listId}/share`);
+        tg.shareMessage(id);
+        return;
+      } catch (e) {
+        if (stopped) return;
+        if (e.status === 410) { version = null; poll(); return; } // deleted meanwhile
+      } finally {
+        $('share').disabled = false;
+      }
     }
     const link = `https://t.me/${BOT}/${APP}?startapp=${listId}`;
     const text = name ? `Join my checklist “${name}”` : 'Join my checklist';

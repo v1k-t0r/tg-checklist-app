@@ -6,6 +6,7 @@
 __pycache__/
 .pytest_cache/
 README.md
+set_webhook.py
 requirements-dev.txt
 tests/
 terraform/

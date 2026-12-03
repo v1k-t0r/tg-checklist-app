@@ -1,3 +1,4 @@
+import hmac
 import os
 import re
 import secrets
@@ -8,6 +9,7 @@ from flask import Flask, abort, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from auth import AuthError, validate_init_data
+from bot import BotError, ShareSync, webhook_secret
 from limits import Limited, Limiter
 from store import Gone, ListFull, NotFound
 
@@ -17,14 +19,19 @@ MAX_NAME = 100
 # grants access to a list, so ids must stay unguessable.
 LIST_ID = re.compile(r"[0-9a-f]{32}")
 ITEM_ID = re.compile(r"[0-9a-f]{28}")
+# Telegram's inline_message_id: base64url, used as a Firestore document id.
+MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 # Firestore documents written per change: the item, and the list's version.
 WRITES_PER_CHANGE = 2
 
 
-def create_app(store, bot_token, max_age=86400, limiter=None):
+def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
+    """Without a bot, Share falls back to a plain link (see index.html)."""
     limiter = limiter or Limiter()
+    shares = ShareSync(bot, store) if bot else None
+    hook_secret = webhook_secret(bot_token)
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
 
@@ -97,7 +104,45 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         limiter.reserve_writes(1)  # the list document only
         if store.rename_list(list_id, name, change()):
             limiter.list_created(g.user_id)
+        if shares:
+            shares.update(list_id)
         return jsonify(id=list_id, name=name)
+
+    @app.post("/lists/<list_id>/share")
+    def share_list(list_id):
+        """Prepares a share message; returns its id for WebApp.shareMessage."""
+        check_id(LIST_ID, list_id)
+        if not bot:
+            abort(501, "share messages are not set up")
+        info = store.list_info(list_id)
+        if info["deleted"]:
+            raise Gone
+        try:
+            return jsonify(id=bot.prepare(g.user_id, list_id, info["name"]))
+        except BotError as e:
+            app.logger.warning("preparing share message: %s", e)
+            abort(502, "Telegram is not responding")
+
+    @app.post("/telegram/webhook")
+    def webhook():
+        """Records sent share messages, so that renames can edit them."""
+        sent = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not hmac.compare_digest(sent.encode(), hook_secret.encode()):
+            abort(403)
+        update = request.get_json(silent=True)
+        chosen = update.get("chosen_inline_result") if isinstance(update, dict) else None
+        if not isinstance(chosen, dict) or not shares:
+            return ""
+        list_id, message_id = chosen.get("result_id"), chosen.get("inline_message_id")
+        if not (isinstance(list_id, str) and LIST_ID.fullmatch(list_id)
+                and isinstance(message_id, str) and MESSAGE_ID.fullmatch(message_id)):
+            return ""
+        try:
+            limiter.reserve_writes(1)
+        except Limited:
+            return ""  # an error would only make Telegram retry
+        store.add_share(list_id, message_id, utcnow())
+        return ""
 
     @app.delete("/lists/<list_id>")
     def delete_list(list_id):
@@ -105,6 +150,8 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         # Items added meanwhile are deleted too but not counted; a small undercount.
         limiter.reserve_writes(len(store.list_items(list_id)) + 1)
         store.delete_list(list_id, change())
+        if shares:
+            shares.update(list_id)
         return "", 204
 
     def check_new_list(list_id):

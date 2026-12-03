@@ -16,6 +16,9 @@ env_variables:
   # Don't put BOT_TOKEN itself here: this file is meant to be committed.
   BOT_TOKEN_SECRET: bot-token
   AUTH_MAX_AGE_SECONDS: "86400"
+  # The Mini App's link, for the button in share messages (same as BOT and APP
+  # in static/index.html). Leave it empty to share plain links instead.
+  MINI_APP_LINK: https://t.me/V1KListBot/checklist
 
 handlers:
   # Served by Google's static frontends, never by the instance.
@@ -25,7 +28,7 @@ handlers:
     expiration: 1m
     secure: always
 
-  - url: /(lists|items)/.*
+  - url: /(lists|items|telegram)/.*
     script: auto
     secure: always
 

@@ -27,6 +27,7 @@ class MemoryStore:
     def __init__(self):
         self.versions, self.names, self.changes, self.items = {}, {}, {}, {}
         self.deleted = set()
+        self.shares = {}  # message id -> (list id, created at)
 
     def list_version(self, list_id):
         return self.versions.get(list_id, 0)
@@ -79,6 +80,16 @@ class MemoryStore:
             del self.items[item["id"]]
         self.deleted.add(list_id)
         self._bump(list_id, change)
+
+    def add_share(self, list_id, message_id, now):
+        self.shares[message_id] = (list_id, now)
+
+    def list_shares(self, list_id):
+        found = [(t, m) for m, (l, t) in self.shares.items() if l == list_id]
+        return [m for _, m in sorted(found, reverse=True)]
+
+    def remove_share(self, message_id):
+        self.shares.pop(message_id, None)
 
     def delete_item(self, item_id, change):
         if item_id not in self.items:
@@ -140,7 +151,7 @@ def test_stale_or_future(offset):
 
 @pytest.mark.parametrize("method,path", [
     ("get", f"/lists/{LIST}"), ("patch", f"/lists/{LIST}"), ("post", f"/lists/{LIST}/items"),
-    ("delete", f"/lists/{LIST}"),
+    ("delete", f"/lists/{LIST}"), ("post", f"/lists/{LIST}/share"),
     ("patch", "/items/" + "0" * 28), ("delete", "/items/" + "0" * 28),
 ])
 def test_auth_required(client, method, path):

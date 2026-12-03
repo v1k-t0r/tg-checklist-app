@@ -16,7 +16,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   then only says who deleted it and offers to start a new list. This can't be undone.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
   Clear it to go back to "Checklist".
-- **Share the list:** tap **Share** and pick a chat; the message includes the list's name.
+- **Share the list:** tap **Share** and pick a chat. The bot sends the message for you, with
+  the list's name and an **Open checklist** button; renaming or deleting the list updates
+  that message. (Older Telegram apps share a plain link instead, which doesn't update.)
   Everyone who opens that link sees and edits the same list. Changes appear for everyone
   within about 5 seconds, highlighted, with a note saying who made them.
 
@@ -44,6 +46,8 @@ Messages you might see:
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `auth.py` | Validation of Telegram's signed init data |
+| `bot.py` | Bot API: share messages, and editing them when the list changes |
+| `set_webhook.py` | Registers the bot's webhook (setup step 4) |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on |
@@ -127,10 +131,21 @@ instance running. List versions with `gcloud app versions list` and delete old o
    640x360 photo. Set the **Web App URL** to the output of `terraform output -raw app_url`,
    and choose a **short name**.
 2. Set `BOT` (username without `@`) and `APP` (short name) at the top of the script in
-   `static/index.html`, then deploy again.
+   `static/index.html`, and `MINI_APP_LINK` (`https://t.me/<bot>/<app>`) in `app.yaml`,
+   then deploy again.
+3. For share messages that follow renames: in BotFather, `/setinline` (any placeholder),
+   then `/setinlinefeedback` and pick **Enabled**. Then point the bot's webhook at the app:
 
-The app is now at `https://t.me/<bot>/<app>`. **Share** sends
-`https://t.me/<bot>/<app>?startapp=<listId>`.
+   ```sh
+   GOOGLE_CLOUD_PROJECT=$PROJECT_ID BOT_TOKEN_SECRET=bot-token \
+     python set_webhook.py "$(cd terraform && terraform output -raw app_url)"
+   ```
+
+The app is now at `https://t.me/<bot>/<app>`. **Share** has the bot prepare a message with
+a button to `https://t.me/<bot>/<app>?startapp=<listId>`. When it's sent, Telegram tells the
+webhook the message's id, and renaming or deleting the list edits it (the newest 20 per
+list). Telegram signs webhook calls with a secret derived from the bot token. Without
+`MINI_APP_LINK`, or on Telegram before 8.0, Share sends a plain link instead.
 
 ### 5. Deploy from GitHub Actions
 
@@ -165,7 +180,8 @@ bucket and the image repository). Push access to `master` still means access to 
   is no older version to move traffic back to.
 - **Rotate the bot token:** `/revoke` in BotFather, then
   `gcloud secrets versions add bot-token --data-file=-` and redeploy (Actions > Deploy > Run
-  workflow). The token is read at startup.
+  workflow). The token is read at startup. Then run `set_webhook.py` again (setup step 4):
+  the webhook's secret is derived from the token.
 - **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))
   and push.
 
@@ -214,8 +230,10 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `DELETE /items/:id` | | 204 |
 | `DELETE /lists/:id` | | 204; deletes all items and marks the list deleted |
+| `POST /lists/:id/share` | | `{"id"}` for `Telegram.WebApp.shareMessage`; 501 if not set up |
 
-Adding to or renaming a deleted list returns 410.
+Adding to, renaming or sharing a deleted list returns 410. `POST /telegram/webhook` is for
+Telegram only: it needs the webhook's secret header instead of init data.
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
 access control. Limits: 200 items per list, 500 characters per item, 100 per list name.

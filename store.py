@@ -5,6 +5,8 @@ lists/{id}: id, name (absent until renamed), version, item_count, deleted (set o
             updated_by, updated_by_name, updated_at
 items/{id}: id, list_id, text, done, updated_by, updated_by_name, updated_at
 
+shares/{inline_message_id}: list_id, created_at; share messages to edit (bot.py)
+
 updated_by_name is the Telegram "@username" or first name, shown to others
 with the list's link.
 
@@ -139,6 +141,19 @@ class FirestoreStore:
             })
 
         self._run(txn)
+
+    def add_share(self, list_id, message_id, now):
+        self.db.collection("shares").document(message_id).set(
+            {"list_id": list_id, "created_at": now})
+
+    def list_shares(self, list_id):
+        """Message ids, newest first."""
+        query = self.db.collection("shares").where(filter=FieldFilter("list_id", "==", list_id))
+        docs = sorted(query.stream(), key=lambda d: d.get("created_at"), reverse=True)
+        return [d.id for d in docs]
+
+    def remove_share(self, message_id):
+        self.db.collection("shares").document(message_id).delete()
 
     def patch_item(self, item_id, changes):
         ref = self._item(item_id)

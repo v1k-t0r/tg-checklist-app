@@ -120,6 +120,19 @@ def test_delete_list(store):
     assert len(store.list_items("other")) == 1
 
 
+def test_shares(store):
+    later = NOW + timedelta(seconds=1)
+    store.add_share("L", "m1", NOW)
+    store.add_share("L", "m2", later)
+    store.add_share("other", "m3", NOW)
+    assert store.list_shares("L") == ["m2", "m1"]
+    store.add_share("L", "m1", later + timedelta(seconds=1))  # sent again: newest
+    assert store.list_shares("L") == ["m1", "m2"]
+    store.remove_share("m1")
+    store.remove_share("nope")
+    assert store.list_shares("L") == ["m2"]
+
+
 def test_missing_item(store):
     with pytest.raises(NotFound):
         store.patch_item("nope", {"done": True} | BY)
