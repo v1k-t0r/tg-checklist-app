@@ -55,8 +55,9 @@ Messages you might see:
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on |
 | `terraform/` | Google Cloud setup |
-| `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy scan and deploy on push |
+| `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
+| `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; report only |
 | `ruff.toml` | Lint and security rules for Ruff |
 | `tests/` | Unit tests; `test_store.py` needs the Firestore emulator |
 
@@ -148,9 +149,11 @@ variables > Actions > Variables**. There is no key to store: GitHub's OIDC token
 for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
-changes) or manually. It runs Ruff, the tests and a Trivy scan, deploys a version without traffic,
-checks that it starts, moves traffic to it, then **deletes every other version without
-traffic**.
+changes) or manually. It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git
+history, deploys a version without traffic and checks that it starts. ZAP then scans that
+version (report only, in a job without Google Cloud credentials), and the run moves traffic to
+it and **deletes every other version without traffic**. A version that wasn't promoted is
+deleted too.
 
 Only `deploy.yml` on `master` of this repository can sign in. It acts as `github-deploy`:
 
@@ -177,6 +180,10 @@ bucket and the image repository). Push access to `master` still means access to 
   workflow). The token is read at startup.
 - **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))
   and push.
+- **Security scans:** CodeQL findings are under the repository's **Security > Code scanning**.
+  ZAP reports are the `zap_scan` artifact of each **Deploy** and **DAST** run. Also turn on GitHub's own
+  **Secret Protection** (secret scanning and push protection) under **Settings > Advanced
+  Security**: it blocks pushes that contain known token formats, such as a bot token.
 
 ## Costs
 
