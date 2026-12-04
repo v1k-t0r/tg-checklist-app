@@ -55,15 +55,15 @@
   li .grip + label { padding-left: 0; }
   /* Section headers */
   li.section { min-height: 40px; background: color-mix(in srgb, var(--hint) 10%, var(--card)); }
-  li .section-name { flex: 1; min-width: 0; width: auto; padding: 10px 0; text-align: left; color: var(--hint);
-                     font-size: 13px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; overflow-wrap: anywhere; }
-  li .section-name:disabled { cursor: default; }
-  /* Collapse toggle: the chevron points right while the section is collapsed */
-  li .fold { width: 28px; font-size: 0; display: flex; align-items: center; justify-content: center; }
-  li .fold svg { transition: transform .15s; }
-  li .fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
-  li .grip + .fold + .section-name { padding-left: 2px; }
-  li .section-name .count { margin-left: 8px; font-weight: normal; letter-spacing: 0; text-transform: none; }
+  /* The section name collapses and expands it: the chevron points right while it's collapsed */
+  li .section-name { flex: 1; min-width: 0; width: auto; display: flex; align-items: center; gap: 8px; padding: 10px 0;
+                     text-align: left; color: var(--hint); font-size: 13px; font-weight: 600; letter-spacing: .03em;
+                     text-transform: uppercase; overflow-wrap: anywhere; }
+  li .section-name svg { flex: none; transition: transform .15s; }
+  li .section-name[aria-expanded="false"] svg { transform: rotate(-90deg); }
+  li .section-name .name { min-width: 0; }
+  li .edit { width: 40px; font-size: 16px; }
+  li .section-name .count { flex: none; font-weight: normal; letter-spacing: 0; text-transform: none; }
   li .section-input { flex: 1; min-width: 0; width: auto; height: auto; margin: 6px 0; padding: 6px 10px;
                       border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px; }
   li .section-input:last-child { margin-right: 14px; }
@@ -82,7 +82,7 @@
            background: var(--text); color: var(--bg); font-size: 15px; text-align: center;
            opacity: 0; transition: opacity .3s; pointer-events: none; }
   #toast.show { opacity: .92; }
-  @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } li .fold svg { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } li .section-name svg { transition: none; } }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
   #actions { display: flex; justify-content: space-between; margin-top: 8px; }
   #actions button { padding: 10px 4px; color: var(--danger); }
@@ -292,22 +292,27 @@
       if (item.id !== 'new') li.append(deleteButton(item, 'section'));
       return li;
     }
+    // Tapping the name collapses or expands the section; the pencil renames it.
+    const shut = collapsed.has(item.id);
     const label = document.createElement('button');
     label.type = 'button';
     label.className = 'section-name';
-    label.textContent = item.text;
-    label.disabled = !!item.saving;
-    label.setAttribute('aria-label', `Rename section ${item.text}`);
-    label.onclick = () => startEdit(item.id);
-    const shut = collapsed.has(item.id);
-    const fold = document.createElement('button');
-    fold.type = 'button';
-    fold.className = 'fold';
-    fold.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    label.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
-    fold.setAttribute('aria-expanded', String(!shut));
-    fold.setAttribute('aria-label', (shut ? 'Expand' : 'Collapse') + ' section ' + item.text);
-    fold.onclick = () => setCollapsed(item.id, !shut);
+    const text = document.createElement('span');
+    text.className = 'name';
+    text.textContent = item.text;
+    label.append(text);
+    label.setAttribute('aria-expanded', String(!shut));
+    label.setAttribute('aria-label', (shut ? 'Expand' : 'Collapse') + ' section ' + item.text);
+    label.onclick = () => setCollapsed(item.id, !shut);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'edit';
+    edit.textContent = '✎';
+    edit.disabled = !!item.saving;
+    edit.setAttribute('aria-label', 'Rename section ' + item.text);
+    edit.onclick = () => startEdit(item.id);
     const n = block(item.id).length - 1;
     if (shut && n) {
       const count = document.createElement('span');
@@ -315,7 +320,7 @@
       count.textContent = plural(n, 'item');
       label.append(count);
     }
-    li.append(grip, fold, label, deleteButton(item, 'section'));
+    li.append(grip, label, edit, deleteButton(item, 'section'));
     return li;
   }
 
