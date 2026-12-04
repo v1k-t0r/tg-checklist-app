@@ -9,6 +9,7 @@ README.md
 CLAUDE.md
 .claude/
 requirements-dev.txt
+ruff.toml
 tests/
 terraform/
 .github/

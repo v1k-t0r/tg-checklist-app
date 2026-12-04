@@ -55,7 +55,9 @@ Messages you might see:
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on |
 | `terraform/` | Google Cloud setup |
-| `.github/workflows/deploy.yml` | Tests, Trivy scan and deploy on push |
+| `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy scan and deploy on push |
+| `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
+| `ruff.toml` | Lint and security rules for Ruff |
 | `tests/` | Unit tests; `test_store.py` needs the Firestore emulator |
 
 ## Setup
@@ -146,7 +148,7 @@ variables > Actions > Variables**. There is no key to store: GitHub's OIDC token
 for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
-changes) or manually. It runs the tests and a Trivy scan, deploys a version without traffic,
+changes) or manually. It runs Ruff, the tests and a Trivy scan, deploys a version without traffic,
 checks that it starts, moves traffic to it, then **deletes every other version without
 traffic**.
 
@@ -196,6 +198,7 @@ versions or heavy use do not.
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
+ruff check .                                          # lint, as CI does
 pytest                                                # skips tests/test_store.py
 FIRESTORE_EMULATOR_HOST=localhost:8081 pytest         # all, with the emulator below running
 

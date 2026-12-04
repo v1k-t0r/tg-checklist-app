@@ -3,7 +3,7 @@
 import os
 import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 from google.cloud import firestore
@@ -11,13 +11,13 @@ from google.cloud import firestore
 import store as store_module
 from api import create_app
 from store import FirestoreStore, Gone, ListFull, NotFound
-from test_app import TOKEN, sign, test_crud
+from test_app import TOKEN, sign, test_crud  # noqa: F401 (runs it against Firestore too)
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("FIRESTORE_EMULATOR_HOST"), reason="needs the Firestore emulator"
 )
 
-NOW = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)
 BY = {"updated_by": 42, "updated_by_name": "@ann", "updated_at": NOW}
 
 

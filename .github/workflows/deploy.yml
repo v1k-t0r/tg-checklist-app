@@ -3,7 +3,7 @@ name: Deploy
 on:
   push:
     branches: [master]
-    paths-ignore: [README.md, CLAUDE.md, ".claude/**", "terraform/**"]
+    paths-ignore: [README.md, CLAUDE.md, ".claude/**", "terraform/**", .github/workflows/codeql.yml]
   workflow_dispatch:
 
 permissions: {}
@@ -31,6 +31,8 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check --output-format=github .
       # The emulator jar directly: gcloud would only warn that it isn't signed in.
       - name: Test against the Firestore emulator
         env:

@@ -29,7 +29,7 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float)
             init_data, keep_blank_values=True, strict_parsing=True, errors="strict"
         )
     except ValueError:
-        raise AuthError("invalid init data")
+        raise AuthError("invalid init data") from None
     fields = dict(pairs)
     if len(fields) != len(pairs):
         raise AuthError("invalid init data")
@@ -47,7 +47,7 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float)
         user = json.loads(fields["user"])
         user_id = user["id"]
     except (KeyError, TypeError, ValueError):
-        raise AuthError("invalid init data")
+        raise AuthError("invalid init data") from None
     if age > max_age or age < -CLOCK_SKEW:
         raise AuthError("stale init data")
     if type(user_id) is not int:

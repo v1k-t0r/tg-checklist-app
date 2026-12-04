@@ -5,6 +5,7 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 
 ## Testing
 
+- `ruff check .` must pass (CI fails on it); rules are in `ruff.toml`.
 - `pytest` skips `tests/test_store.py`; run the full suite against the Firestore emulator:
   `FIRESTORE_EMULATOR_HOST=localhost:8081 pytest` (emulator: `gcloud emulators firestore start --host-port=localhost:8081`,
   or `java -jar cloud-firestore-emulator-v1.19.8.jar --host=localhost --port=8081`).

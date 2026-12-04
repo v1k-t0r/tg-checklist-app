@@ -1,0 +1,10 @@
+# Lint and security checks (the S rules are Bandit's); run in CI by deploy.yml.
+target-version = "py313"
+line-length = 110
+
+[lint]
+select = ["E", "F", "W", "B", "S", "UP"]
+
+[lint.per-file-ignores]
+# pytest asserts, fake tokens, and small lambdas are fine in tests.
+"tests/**" = ["S101", "S105", "S106", "E731"]
