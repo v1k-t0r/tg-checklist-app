@@ -78,7 +78,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         version = info["version"]
         if request.args.get("since") == str(version):
             return "", 204
-        items = store.list_items(list_id) if version else []
+        items = store.list_items(list_id, info["order"]) if version else []
         return jsonify(id=list_id, name=info["name"], version=version, deleted=info["deleted"],
                        updated_by=info["updated_by"], updated_by_name=info["updated_by_name"],
                        items=[to_json(i) for i in items])
@@ -144,6 +144,18 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         changes |= change()
         limiter.reserve_writes(WRITES_PER_CHANGE)
         return jsonify(to_json(store.patch_item(item_id, changes)))
+
+    @app.post("/items/<item_id>/move")
+    def move_item(item_id):
+        """Moves the item before another one, or last if before is null."""
+        check_id(ITEM_ID, item_id)
+        before = json_body().get("before")
+        if before is not None and not (isinstance(before, str) and ITEM_ID.fullmatch(before)
+                                       and before != item_id):
+            abort(400, "before must be another item's id, or null")
+        limiter.reserve_writes(1)  # the list document only
+        store.move_item(item_id, before, change())
+        return "", 204
 
     @app.delete("/items/<item_id>")
     def delete_item(item_id):

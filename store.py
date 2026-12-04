@@ -1,7 +1,8 @@
 """Firestore storage.
 
 lists/{id}: id, name (absent until renamed), version, item_count, deleted (set once
-            the list is deleted, with no items left), and the last change:
+            the list is deleted, with no items left), order (all item ids, in the
+            list's order; see _full_order), and the last change:
             updated_by, updated_by_name, updated_at
 items/{id}: id, list_id, text, done, updated_by, updated_by_name, updated_at
 
@@ -18,6 +19,13 @@ from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 MAX_ITEMS = 200
+
+
+def sort_items(items, order=()):
+    """In the list's order. Items not in it follow, oldest first (item ids are
+    time-prefixed): all of them in lists from before order was kept."""
+    rank = {item_id: i for i, item_id in enumerate(order)}
+    return sorted(items, key=lambda i: (rank.get(i["id"], len(rank)), i["id"]))
 
 
 class NotFound(Exception):
@@ -56,20 +64,19 @@ class FirestoreStore:
         return doc.get("version") if doc.exists else 0
 
     def list_info(self, list_id):
-        """Version, name and last change; version 0 for a list that doesn't exist."""
+        """Version, name, order and last change; version 0 for a list that doesn't exist."""
         doc = self._list(list_id).get()
         lst = doc.to_dict() if doc.exists else {}
         return {"version": lst.get("version", 0), "name": lst.get("name", ""),
-                "deleted": lst.get("deleted", False),
+                "deleted": lst.get("deleted", False), "order": lst.get("order", []),
                 "updated_by": lst.get("updated_by"),
                 "updated_by_name": lst.get("updated_by_name", "")}
 
-    def list_items(self, list_id):
-        query = self.db.collection("items").where(
-            filter=FieldFilter("list_id", "==", list_id)
-        )
-        # Item ids are time-prefixed, so id order is creation order.
-        return sorted((d.to_dict() for d in query.stream()), key=lambda i: i["id"])
+    def _items_query(self, list_id):
+        return self.db.collection("items").where(filter=FieldFilter("list_id", "==", list_id))
+
+    def list_items(self, list_id, order=()):
+        return sort_items((d.to_dict() for d in self._items_query(list_id).stream()), order)
 
     def add_item(self, item):
         """Create the item, and its list if this is the first one.
@@ -85,10 +92,12 @@ class FirestoreStore:
                 raise Gone
             if lst["item_count"] >= MAX_ITEMS:
                 raise ListFull
+            order = self._full_order(tx, item["list_id"], lst)
             tx.set(ref, {
                 "id": item["list_id"],
                 "version": lst["version"] + 1,
                 "item_count": lst["item_count"] + 1,
+                "order": order + [item["id"]],
                 **_change(item),
             }, merge=True)  # keep the name
             tx.create(self._item(item["id"]), item)
@@ -112,7 +121,7 @@ class FirestoreStore:
                 "version": lst["version"] + 1,
                 "item_count": lst["item_count"],
                 **_change(change),
-            })
+            }, merge=True)  # keep the order
             return not doc.exists
 
         return self._run(txn)
@@ -120,7 +129,7 @@ class FirestoreStore:
     def delete_list(self, list_id, change):
         """Delete all items, and keep the list as a record that it was deleted."""
         ref = self._list(list_id)
-        query = self.db.collection("items").where(filter=FieldFilter("list_id", "==", list_id))
+        query = self._items_query(list_id)
 
         @firestore.transactional
         def txn(tx):
@@ -152,6 +161,25 @@ class FirestoreStore:
 
         return self._run(txn)
 
+    def move_item(self, item_id, before, change):
+        """Move the item before another one in its list, or last if before is None
+        or no longer in the list. Reads and writes only the item and its list."""
+        ref = self._item(item_id)
+
+        @firestore.transactional
+        def txn(tx):
+            list_id = self._get(ref, tx)["list_id"]
+            lst = self._get(self._list(list_id), tx)
+            ids = [i for i in self._full_order(tx, list_id, lst) if i != item_id]
+            ids.insert(ids.index(before) if before in ids else len(ids), item_id)
+            tx.update(self._list(list_id), {
+                "order": ids,
+                "version": firestore.Increment(1),
+                **_change(change),
+            })
+
+        self._run(txn)
+
     def delete_item(self, item_id, change):
         ref = self._item(item_id)
 
@@ -159,7 +187,10 @@ class FirestoreStore:
         def txn(tx):
             item = self._get(ref, tx)
             tx.delete(ref)
-            self._bump(tx, item["list_id"], change, count=-1)
+            # Without reading the list. In a list from before order was kept this
+            # leaves order short, and _full_order rebuilds it.
+            self._bump(tx, item["list_id"], change, count=-1,
+                       order=firestore.ArrayRemove([item_id]))
 
         self._run(txn)
 
@@ -170,12 +201,23 @@ class FirestoreStore:
             raise NotFound
         return doc.to_dict()
 
-    def _bump(self, tx, list_id, change, count=0):
+    def _bump(self, tx, list_id, change, count=0, **fields):
         tx.update(self._list(list_id), {
             "version": firestore.Increment(1),
             "item_count": firestore.Increment(count),
             **_change(change),
+            **fields,
         })
+
+    def _full_order(self, tx, list_id, lst):
+        """The ids of all the list's items, in order. order is complete when it has
+        item_count ids; lists from before it was kept get it built from their items,
+        once, which reads them all."""
+        order = lst.get("order", [])
+        if len(order) == lst.get("item_count", 0):
+            return list(order)
+        items = (d.to_dict() for d in self._items_query(list_id).stream(transaction=tx))
+        return [i["id"] for i in sort_items(items, order)]
 
 
 def _change(fields):

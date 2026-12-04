@@ -38,7 +38,7 @@
   form { display: flex; gap: 8px; margin-bottom: 12px; }
   form input { flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
   form input::placeholder { color: var(--hint); }
-  ul { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 12px; overflow: hidden; }
+  ul { position: relative; list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 12px; overflow: hidden; }
   li { display: flex; align-items: center; min-height: 48px; }
   li + li { border-top: 1px solid var(--line); }
   li label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0 12px 14px; cursor: pointer; }
@@ -49,6 +49,12 @@
   /* Who checked the item off */
   li .by { margin-top: 2px; color: var(--hint); font-size: 12px; opacity: .8; overflow-wrap: anywhere; }
   li button { flex: none; width: 48px; align-self: stretch; color: var(--hint); font-size: 20px; }
+  /* Drag handle; touch-action keeps the page from scrolling while dragging */
+  li .grip { width: 36px; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
+  li .grip:disabled { visibility: hidden; }
+  li .grip + label { padding-left: 0; }
+  li.dragging { z-index: 1; background: var(--card); box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
+  body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
   .bone { flex: 1; height: 14px; margin: 0 14px; border-radius: 7px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
   li:nth-child(2) .bone { margin-right: 35%; }
   li:nth-child(3) .bone { margin-right: 20%; }
@@ -115,6 +121,7 @@
   let pending = 0;   // mutations in flight
   let epoch = 0;     // bumped by each mutation; outdates polls already in flight
   let timer, polling = false, stopped = false;
+  let drag = null;   // the item being dragged; polls wait until it's dropped
 
   function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -164,9 +171,30 @@
     $('name').textContent = document.title = name || 'Checklist';
     const ul = $('list');
     ul.removeAttribute('aria-busy');
+    // Redrawing the rows would drop keyboard focus: put it back on the same control.
+    const active = document.activeElement, row = ul.contains(active) && active.closest('li');
+    const refocus = row && `li[data-id="${row.dataset.id}"] ` +
+      (active.classList.contains('grip') ? '.grip' : active.tagName === 'INPUT' ? 'input' : 'button:not(.grip)');
     ul.replaceChildren(...items.map(item => {
       const li = document.createElement('li');
       li.className = (item.done ? 'done' : '') + (fresh.has(item.id) ? ' fresh' : '');
+      li.dataset.id = item.id;
+      const grip = document.createElement('button');
+      grip.type = 'button';
+      grip.className = 'grip';
+      grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">' +
+        [3, 8, 13].map(y => `<circle cx="2" cy="${y}" r="1.5"/><circle cx="8" cy="${y}" r="1.5"/>`).join('') + '</svg>';
+      grip.disabled = !!item.saving;
+      grip.setAttribute('aria-label', 'Move ' + item.text + ' (use the up and down arrows)');
+      grip.onpointerdown = e => startDrag(e, li);
+      grip.onkeydown = e => {
+        const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const to = items.findIndex(i => i.id === item.id) + step;
+        if (to < 0 || to >= items.length) return;
+        moveItem(item.id, to);
+      };
       const label = document.createElement('label');
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -194,9 +222,10 @@
       del.disabled = !!item.saving;
       del.setAttribute('aria-label', 'Delete ' + item.text);
       del.onclick = () => remove(item);
-      li.append(label, del);
+      li.append(grip, label, del);
       return li;
     }));
+    if (refocus) ul.querySelector(refocus)?.focus();
     ul.hidden = deleted || !items.length;
     $('empty').hidden = deleted || !!items.length;
     $('form').hidden = $('share').hidden = deleted;
@@ -242,6 +271,9 @@
       else unchecked++;
     }
     const removed = items.filter(i => !after.has(i.id) && !i.id.startsWith('tmp-')).length;
+    // The same items in a different order: someone moved one.
+    const kept = list => list.map(i => i.id).filter(id => after.has(id) && before.has(id)).join();
+    const moved = kept(items) !== kept(data.items);
     const renamed = data.name !== name;
     const parts = [
       added && 'added ' + plural(added, 'item'),
@@ -249,10 +281,11 @@
       unchecked && 'unchecked ' + plural(unchecked, 'item'),
       edited && 'edited ' + plural(edited, 'item'),
       removed && 'removed ' + plural(removed, 'item'),
+      moved && 'reordered the list',
       renamed && `renamed the list to “${data.name}”`,
     ].filter(Boolean);
     if (!parts.length) return;
-    // Removals and renames only show on the list, which records its last change.
+    // Removals, moves and renames only show on the list, which records its last change.
     if (data.updated_by !== me) who.add(data.updated_by_name);
     who.delete(undefined);
     who.delete('');
@@ -312,6 +345,72 @@
            () => api('DELETE', '/items/' + item.id));
   }
 
+  // Moves an item to index in items. The server takes the item it now goes
+  // before; items still being added have no id yet and are last anyway.
+  function moveItem(id, index) {
+    const from = items.findIndex(i => i.id === id);
+    if (from < 0 || from === index) return render();
+    const next = items.filter(i => i.id !== id);
+    next.splice(index, 0, items[from]);
+    const before = next.slice(index + 1).find(i => !i.saving)?.id ?? null;
+    tg.HapticFeedback?.impactOccurred('light');
+    mutate(() => { items = next; }, () => api('POST', `/items/${id}/move`, { before }));
+  }
+
+  // Drag by the handle: the row follows the pointer, and the other rows make
+  // room as it passes their middle. Pointer events cover touch and mouse.
+  function startDrag(e, li) {
+    if (e.button > 0 || drag || stopped) return;
+    e.preventDefault();
+    const ul = $('list');
+    drag = { li, pointer: e.pointerId, y: e.clientY,
+             grab: e.clientY - ul.getBoundingClientRect().top - li.offsetTop };
+    epoch++; // a poll in flight would redraw the list
+    e.currentTarget.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    document.body.classList.add('dragging');
+    tg.disableVerticalSwipes?.(); // or the swipe closes the app
+    tg.HapticFeedback?.impactOccurred('medium');
+    const grip = e.currentTarget;
+    grip.onpointermove = ev => { if (ev.pointerId === drag.pointer) { drag.y = ev.clientY; follow(); } };
+    grip.onpointerup = grip.onpointercancel = ev => { if (ev.pointerId === drag.pointer) endDrag(); };
+    scrollLoop();
+  }
+
+  function follow() {
+    const { li } = drag, ul = $('list');
+    const h = li.offsetHeight;
+    const top = Math.max(0, Math.min(ul.clientHeight - h,
+                                     drag.y - ul.getBoundingClientRect().top - drag.grab));
+    let sib, moved = false;
+    while ((sib = li.nextElementSibling) && top + h / 2 > sib.offsetTop + sib.offsetHeight / 2) { li.before(sib); moved = true; }
+    while ((sib = li.previousElementSibling) && top + h / 2 < sib.offsetTop + sib.offsetHeight / 2) { li.after(sib); moved = true; }
+    if (moved) tg.HapticFeedback?.selectionChanged();
+    li.style.transform = `translateY(${top - li.offsetTop}px)`;
+  }
+
+  // Scrolls while the pointer is held near the top or bottom of the screen.
+  function scrollLoop() {
+    if (!drag) return;
+    const edge = 56, y = drag.y, bottom = window.innerHeight;
+    const speed = y < edge ? -(edge - y) / 4 : y > bottom - edge ? (y - bottom + edge) / 4 : 0;
+    if (speed) { window.scrollBy(0, speed); follow(); }
+    requestAnimationFrame(scrollLoop);
+  }
+
+  function endDrag() {
+    const { li } = drag;
+    const grip = li.querySelector('.grip');
+    grip.onpointermove = grip.onpointerup = grip.onpointercancel = null;
+    drag = null;
+    li.style.transform = '';
+    li.classList.remove('dragging');
+    document.body.classList.remove('dragging');
+    tg.enableVerticalSwipes?.();
+    moveItem(li.dataset.id, [...$('list').children].indexOf(li));
+    poll();
+  }
+
   // The header shows the name field while renaming, and for as long as the list
   // has no name. version is null until the list has loaded: no flash on named lists.
   function showHeader() {
@@ -354,7 +453,7 @@
 
   async function poll() {
     clearTimeout(timer);
-    if (stopped || polling || pending || !visible()) return; // mutate() polls when it finishes
+    if (stopped || polling || pending || drag || !visible()) return; // mutate() and endDrag() poll when done
     polling = true;
     const started = epoch;
     let again = false;

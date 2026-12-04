@@ -12,6 +12,8 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
+- **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
+  focus the handle and press the up or down arrow. New items go to the end.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
   then only says who deleted it and offers to start a new list. This can't be undone.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
@@ -210,10 +212,11 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 
 | Call | Body | Result |
 | --- | --- | --- |
-| `GET /lists/:id[?since=version]` | | list with its name and last change, or 204 if unchanged |
+| `GET /lists/:id[?since=version]` | | list with its name, last change and items in order, or 204 if unchanged |
 | `PATCH /lists/:id` | `{"name"}` | the list's id and name (1-100 characters); creates the list if needed |
 | `POST /lists/:id/items` | `{"text"}` | 201 and the item; creates the list if needed |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
+| `POST /items/:id/move` | `{"before"}` | 204; moves the item before that item id, or last if `null` |
 | `DELETE /items/:id` | | 204 |
 | `DELETE /lists/:id` | | 204; deletes all items and marks the list deleted |
 

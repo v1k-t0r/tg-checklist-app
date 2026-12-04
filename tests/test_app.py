@@ -25,7 +25,7 @@ def sign(token=TOKEN, **fields):
 
 class MemoryStore:
     def __init__(self):
-        self.versions, self.names, self.changes, self.items = {}, {}, {}, {}
+        self.versions, self.names, self.changes, self.items, self.orders = {}, {}, {}, {}, {}
         self.deleted = set()
 
     def list_version(self, list_id):
@@ -34,7 +34,7 @@ class MemoryStore:
     def list_info(self, list_id):
         by = self.changes.get(list_id, {})
         return {"version": self.list_version(list_id), "name": self.names.get(list_id, ""),
-                "deleted": list_id in self.deleted,
+                "deleted": list_id in self.deleted, "order": self.orders.get(list_id, []),
                 "updated_by": by.get("updated_by"), "updated_by_name": by.get("updated_by_name", "")}
 
     def rename_list(self, list_id, name, change):
@@ -45,9 +45,19 @@ class MemoryStore:
         self._bump(list_id, change)
         return created
 
-    def list_items(self, list_id):
-        return sorted((i for i in self.items.values() if i["list_id"] == list_id),
-                      key=lambda i: i["id"])
+    def list_items(self, list_id, order=()):
+        return store_module.sort_items((i for i in self.items.values() if i["list_id"] == list_id),
+                                       order)
+
+    def move_item(self, item_id, before, change):
+        if item_id not in self.items:
+            raise store_module.NotFound
+        list_id = self.items[item_id]["list_id"]
+        ids = [i["id"] for i in self.list_items(list_id, self.orders.get(list_id, []))
+               if i["id"] != item_id]
+        ids.insert(ids.index(before) if before in ids else len(ids), item_id)
+        self.orders[list_id] = ids
+        self._bump(list_id, change)
 
     def _bump(self, list_id, change):
         self.versions[list_id] = self.list_version(list_id) + 1
@@ -225,6 +235,37 @@ def test_validation(client, auth):
         assert client.patch(path, json=body, headers=auth).status_code == 400
     for body in ({}, {"name": 5}, {"name": ""}, {"name": " \n "}, {"name": "x" * 101}, []):
         assert client.patch(f"/lists/{LIST}", json=body, headers=auth).status_code == 400
+
+
+def test_move(client, auth):
+    url = f"/lists/{LIST}"
+    ids = []
+    for text in "abcd":
+        ids.append(client.post(url + "/items", json={"text": text}, headers=auth).json["id"])
+        time.sleep(0.002)
+    texts = lambda: "".join(i["text"] for i in client.get(url, headers=auth).json["items"])
+    move = lambda i, before: client.post(f"/items/{ids[i]}/move", json={"before": before},
+                                         headers=auth).status_code
+
+    version = client.get(url, headers=auth).json["version"]
+    assert move(3, ids[0]) == 204  # d first
+    assert texts() == "dabc"
+    assert client.get(f"{url}?since={version}", headers=auth).status_code == 200
+    assert move(0, None) == 204  # a last
+    assert texts() == "dbca"
+    assert client.post(f"/items/{ids[1]}/move", json={}, headers=auth).status_code == 204
+    assert texts() == "dcab"
+    client.delete(f"/items/{ids[2]}", headers=auth)
+    assert move(3, ids[2]) == 204  # before a deleted item: last
+    e = client.post(url + "/items", json={"text": "e"}, headers=auth).json
+    assert texts() == "abde"  # new items go last
+    assert move(0, e["id"]) == 204
+    assert texts() == "bdae"
+
+    for before in (ids[0], 5, "x", "0" * 27):
+        assert move(0, before) == 400
+    assert client.post("/items/" + "0" * 28 + "/move", json={"before": None},
+                       headers=auth).status_code == 404
 
 
 def test_list_full(client, auth, monkeypatch):

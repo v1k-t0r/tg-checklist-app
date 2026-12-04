@@ -57,19 +57,19 @@ def test_add_creates_list_and_round_trips(store):
     assert store.add_item(item) is True
     assert store.add_item(new_item(item_id="b", text="eggs")) is False
     assert store.list_items("L")[0] == item
-    assert meta(store) == {"id": "L", "version": 2, "item_count": 2} | BY
+    assert meta(store) == {"id": "L", "version": 2, "item_count": 2, "order": ["a", "b"]} | BY
 
 
 def test_rename(store):
-    assert store.list_info("L") == {"version": 0, "name": "", "deleted": False, "updated_by": None,
-                                    "updated_by_name": ""}
+    assert store.list_info("L") == {"version": 0, "name": "", "deleted": False, "order": [],
+                                    "updated_by": None, "updated_by_name": ""}
     assert store.rename_list("L", "Trip", BY) is True
     assert meta(store) == {"id": "L", "name": "Trip", "version": 1, "item_count": 0} | BY
-    assert store.add_item(new_item()) is False
+    assert store.add_item(new_item(item_id="a")) is False
     bob = {"updated_by": 7, "updated_by_name": "Bob", "updated_at": NOW}
     assert store.rename_list("L", "Trip 2", bob) is False
-    assert store.list_info("L") == {"version": 3, "name": "Trip 2", "deleted": False, "updated_by": 7,
-                                    "updated_by_name": "Bob"}
+    assert store.list_info("L") == {"version": 3, "name": "Trip 2", "deleted": False, "order": ["a"],
+                                    "updated_by": 7, "updated_by_name": "Bob"}
     assert meta(store)["item_count"] == 1
 
 
@@ -82,6 +82,45 @@ def test_order_and_isolation(store):
     assert store.list_version("other") == 1
 
 
+def test_move(store):
+    for item_id in "abc":
+        store.add_item(new_item(item_id=item_id))
+    store.add_item(new_item(list_id="other", item_id="z"))
+    ids = lambda: [i["id"] for i in store.list_items("L", store.list_info("L")["order"])]
+    bob = BY | {"updated_by": 7, "updated_by_name": "Bob"}
+    store.move_item("c", "a", bob)
+    assert ids() == ["c", "a", "b"]
+    assert meta(store) == {"id": "L", "version": 4, "item_count": 3, "order": ["c", "a", "b"]} | bob
+    store.rename_list("L", "Trip", BY)
+    assert ids() == ["c", "a", "b"]  # renaming keeps the order
+    store.add_item(new_item(item_id="d"))
+    store.delete_item("a", BY)
+    assert ids() == ["c", "b", "d"]
+    assert meta(store)["order"] == ["c", "b", "d"]
+    store.move_item("b", None, BY)
+    store.move_item("c", "gone", BY)
+    assert ids() == ["d", "b", "c"]
+    with pytest.raises(NotFound):
+        store.move_item("a", None, BY)
+    assert [i["id"] for i in store.list_items("other")] == ["z"]
+
+
+def test_order_built_for_old_lists(store):
+    """Lists from before order was kept: built once from their items, oldest first."""
+    for item_id in "cab":
+        store.add_item(new_item(item_id=item_id))
+    lists = store.db.collection("lists")
+    lists.document("L").update({"order": firestore.DELETE_FIELD})
+    store.delete_item("b", BY)
+    assert meta(store)["order"] == []  # short, so not trusted
+    store.add_item(new_item(item_id="d"))
+    assert meta(store)["order"] == ["a", "c", "d"]
+    lists.document("L").update({"order": firestore.DELETE_FIELD})
+    store.move_item("a", None, BY)
+    assert meta(store)["order"] == ["c", "d", "a"]
+    assert [i["id"] for i in store.list_items("L", store.list_info("L")["order"])] == ["c", "d", "a"]
+
+
 def test_patch(store):
     item = new_item(item_id="i")
     store.add_item(item)
@@ -90,7 +129,7 @@ def test_patch(store):
     changes = {"done": True} | by
     assert store.patch_item("i", changes) == item | changes
     assert store.list_items("L") == [item | changes]
-    assert meta(store) == {"id": "L", "version": 2, "item_count": 1} | by
+    assert meta(store) == {"id": "L", "version": 2, "item_count": 1, "order": ["i"]} | by
 
 
 def test_delete(store):
