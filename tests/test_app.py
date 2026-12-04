@@ -74,6 +74,7 @@ class MemoryStore:
             raise store_module.ListFull
         created = self.list_version(item["list_id"]) == 0
         self.items[item["id"]] = item
+        self.orders[item["list_id"]] = self.orders.get(item["list_id"], []) + [item["id"]]
         self._bump(item["list_id"], item)
         return created
 
@@ -92,12 +93,15 @@ class MemoryStore:
         for item in self.list_items(list_id):
             del self.items[item["id"]]
         self.deleted.add(list_id)
+        self.orders.pop(list_id, None)
         self._bump(list_id, change)
 
     def delete_item(self, item_id, change):
         if item_id not in self.items:
             raise store_module.NotFound
-        self._bump(self.items.pop(item_id)["list_id"], change)
+        list_id = self.items.pop(item_id)["list_id"]
+        self.orders[list_id].remove(item_id)
+        self._bump(list_id, change)
 
 
 @pytest.fixture
