@@ -231,7 +231,10 @@
       if (step < 0 ? from === 0 : from === rest.length) return;
       // An item moves one row; a section moves past the neighbouring section.
       let to = from + step;
-      if (item.header && step < 0) while (to > 0 && !rest[to].header) to--;
+      if (item.header && step < 0) {
+        while (to > 0 && !rest[to].header) to--;
+        if (!rest[to].header) return; // items above the first section stay above it
+      }
       if (item.header && step > 0) while (to < rest.length && !rest[to].header) to++;
       moveBlock(item.id, to);
     };
@@ -476,6 +479,7 @@
     const grip = e.currentTarget;
     grip.onpointermove = ev => { if (ev.pointerId === drag.pointer) { drag.y = ev.clientY; follow(); } };
     grip.onpointerup = grip.onpointercancel = ev => { if (ev.pointerId === drag.pointer) endDrag(); };
+    grip.onlostpointercapture = () => { if (drag?.li === li) endDrag(); };
     scrollLoop();
   }
 
@@ -484,11 +488,42 @@
     const h = li.offsetHeight;
     const top = Math.max(0, Math.min(ul.clientHeight - h,
                                      drag.y - ul.getBoundingClientRect().top - drag.grab));
+    // >= and <=: the clamp above stops the middle level with an end row's middle.
+    const mid = top + h / 2;
     let sib, moved = false;
-    while ((sib = li.nextElementSibling) && top + h / 2 > sib.offsetTop + sib.offsetHeight / 2) { li.before(sib); moved = true; }
-    while ((sib = li.previousElementSibling) && top + h / 2 < sib.offsetTop + sib.offsetHeight / 2) { li.after(sib); moved = true; }
+    if (li.classList.contains('section')) {
+      // A section passes whole sections, so it never lands among another one's items.
+      // The other rows move, not li: moving it would end the pointer capture.
+      while ((sib = sectionAfter(li)) && mid >= middle(sib)) { li.before(...sib); moved = true; }
+      while ((sib = sectionBefore(li)) && mid <= middle(sib)) { li.after(...sib); moved = true; }
+    } else {
+      while ((sib = li.nextElementSibling) && mid >= middle([sib])) { li.before(sib); moved = true; }
+      while ((sib = li.previousElementSibling) && mid <= middle([sib])) { li.after(sib); moved = true; }
+    }
     if (moved) tg.HapticFeedback?.selectionChanged();
     li.style.transform = `translateY(${top - li.offsetTop}px)`;
+  }
+
+  // The rows of the section after or before a dragged section, or null if there
+  // is none (items above the first section aren't one).
+  function sectionAfter(li) {
+    const rows = [];
+    for (let r = li.nextElementSibling; r && !(rows.length && r.classList.contains('section')); r = r.nextElementSibling) rows.push(r);
+    return rows.length ? rows : null;
+  }
+
+  function sectionBefore(li) {
+    const rows = [];
+    for (let r = li.previousElementSibling; r; r = r.previousElementSibling) {
+      rows.unshift(r);
+      if (r.classList.contains('section')) return rows;
+    }
+    return null;
+  }
+
+  function middle(rows) {
+    const last = rows.at(-1);
+    return (rows[0].offsetTop + last.offsetTop + last.offsetHeight) / 2;
   }
 
   // Scrolls while the pointer is held near the top or bottom of the screen.
@@ -503,7 +538,7 @@
   function endDrag() {
     const { li } = drag;
     const grip = li.querySelector('.grip');
-    grip.onpointermove = grip.onpointerup = grip.onpointercancel = null;
+    grip.onpointermove = grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = null;
     drag = null;
     li.style.transform = '';
     li.classList.remove('dragging');
