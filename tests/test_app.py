@@ -96,6 +96,15 @@ class MemoryStore:
         self.orders.pop(list_id, None)
         self._bump(list_id, change)
 
+    def delete_items(self, list_id, ids, change):
+        gone = [i for i in ids if self.items.get(i, {}).get("list_id") == list_id]
+        for item_id in gone:
+            del self.items[item_id]
+            self.orders[list_id].remove(item_id)
+        if gone:
+            self._bump(list_id, change)
+        return len(gone)
+
     def delete_item(self, item_id, change):
         if item_id not in self.items:
             raise store_module.NotFound
@@ -299,6 +308,24 @@ def test_header(client, auth):
     for header in ("yes", 1, None):
         assert client.post(url + "/items", json={"text": "x", "header": header},
                            headers=auth).status_code == 400
+
+
+def test_delete_items(client, auth):
+    url = f"/lists/{LIST}"
+    ids = [client.post(url + "/items", json={"text": t, "header": t.isupper()}, headers=auth).json["id"]
+           for t in ("a", "S", "s1", "s2", "T", "t1")]
+    other = client.post("/lists/" + "cd" * 16 + "/items", json={"text": "o"}, headers=auth).json["id"]
+    texts = lambda: [i["text"] for i in client.get(url, headers=auth).json["items"]]
+    delete = lambda body: client.post(url + "/items/delete", json=body, headers=auth).status_code
+    version = client.get(url, headers=auth).json["version"]
+    assert delete({"ids": ids[1:4]}) == 204  # section S and its items
+    assert texts() == ["a", "T", "t1"]
+    assert client.get(url, headers=auth).json["version"] == version + 1  # one change
+    assert delete({"ids": [ids[1], other]}) == 204  # gone, or in another list: ignored
+    assert client.get(url, headers=auth).json["version"] == version + 1
+    assert texts() == ["a", "T", "t1"]
+    for bad in ({}, {"ids": []}, {"ids": [ids[0], ids[0]]}, {"ids": ["x"]}, {"ids": ids[0]}):
+        assert delete(bad) == 400
 
 
 def test_list_full(client, auth, monkeypatch):

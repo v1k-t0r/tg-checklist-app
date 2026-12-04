@@ -15,8 +15,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Sections:** tap **Add section**, type its name and press Enter. A section is a header
   row at the end of the list; the items below it, up to the next section, are in it. Drag it
   and its items come along. Tap its name to collapse or expand it, **✎** to rename it, or **×**
-  to delete it (its items stay). Collapsed sections are remembered on each device, not shared. An item moved or added into a collapsed section opens it. Sections
-  count toward the 200-item limit.
+  to delete it with its items (a section with items asks first). Collapsed sections are
+  remembered on each device, not shared. An item moved or added into a collapsed section opens
+  it. Sections count toward the 200-item limit.
 - **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
   focus the handle and press the up or down arrow (a section moves past the next section). New items go to the end.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
@@ -237,6 +238,7 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 | `POST /lists/:id/items` | `{"text", "header"?}` | 201 and the item (a section header if `header` is true); creates the list if needed |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `POST /lists/:id/move` | `{"ids", "before"}` | 204; moves those items, in that order, before the item `before`, or last if `null` |
+| `POST /lists/:id/items/delete` | `{"ids"}` | 204; deletes those items (a section and its items) as one change; ids not in the list are ignored |
 | `DELETE /items/:id` | | 204 |
 | `DELETE /lists/:id` | | 204; deletes all items and marks the list deleted |
 

@@ -201,6 +201,23 @@ class FirestoreStore:
 
         self._run(txn)
 
+    def delete_items(self, list_id, ids, change):
+        """Deletes the list's items with these ids (a section with its items), in
+        one change. Ids not in the list are ignored. Returns how many were deleted."""
+
+        @firestore.transactional
+        def txn(tx):
+            docs = tx.get_all([self._item(i) for i in ids])
+            gone = [d.id for d in docs if d.exists and d.to_dict()["list_id"] == list_id]
+            if not gone:
+                return 0
+            for item_id in gone:
+                tx.delete(self._item(item_id))
+            self._bump(tx, list_id, change, count=-len(gone), order=firestore.ArrayRemove(gone))
+            return len(gone)
+
+        return self._run(txn)
+
     @staticmethod
     def _get(ref, tx):
         doc = ref.get(transaction=tx)

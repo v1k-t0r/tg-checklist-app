@@ -258,7 +258,16 @@
     del.textContent = '×';
     del.disabled = !!item.saving;
     del.setAttribute('aria-label', `Delete ${what} ${item.text}`);
-    del.onclick = () => remove(item);
+    // While the section is being renamed, pressing × mustn't blur the field: that
+    // would redraw the row and lose the click.
+    del.onpointerdown = del.onmousedown = e => { if (editing === item.id) e.preventDefault(); };
+    del.onclick = () => {
+      if (editing === item.id) { editing = null; render(); poll(); }
+      // A section goes with its items, so one with items asks first.
+      const n = item.header ? block(item.id).length - 1 : 0;
+      if (n) confirmThen(`Delete section “${item.text}” and its ${plural(n, 'item')}?`, () => remove(item));
+      else remove(item);
+    };
     return del;
   }
 
@@ -455,8 +464,16 @@
   }
 
   function remove(item) {
-    mutate(() => { items = items.filter(i => i.id !== item.id); },
-           () => api('DELETE', '/items/' + item.id));
+    if (!item.header) {
+      return mutate(() => { items = items.filter(i => i.id !== item.id); },
+                    () => api('DELETE', '/items/' + item.id));
+    }
+    // A section and its items, as one change. Items still being added aren't on
+    // the server yet: they come back when the list is fetched again.
+    const gone = block(item.id);
+    const ids = gone.filter(i => !i.saving).map(i => i.id);
+    mutate(() => { items = items.filter(i => !gone.includes(i)); },
+           () => api('POST', `/lists/${listId}/items/delete`, { ids }));
   }
 
   // Collapsed sections are a view setting: kept per list on this device, not

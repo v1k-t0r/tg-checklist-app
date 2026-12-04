@@ -185,6 +185,19 @@ def test_list_full(store, monkeypatch):
     store.add_item(new_item())
 
 
+def test_delete_items(store):
+    for item_id in "abcd":
+        store.add_item(new_item(item_id=item_id))
+    store.add_item(new_item(list_id="other", item_id="z"))
+    version = meta(store)["version"]
+    assert store.delete_items("L", ["b", "c", "z", "nope"], BY) == 2  # z is another list's
+    assert [i["id"] for i in store.list_items("L", store.list_info("L")["order"])] == ["a", "d"]
+    assert meta(store) == {"id": "L", "version": version + 1, "item_count": 2, "order": ["a", "d"]} | BY
+    assert store.delete_items("L", ["b"], BY) == 0  # already gone: no change
+    assert meta(store)["version"] == version + 1
+    assert [i["id"] for i in store.list_items("other")] == ["z"]
+
+
 def run_concurrently(fn, args):
     def call(arg):
         try:

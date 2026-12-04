@@ -125,16 +125,21 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         or last if before is null."""
         check_id(LIST_ID, list_id)
         body = json_body()
-        ids, before = body.get("ids"), body.get("before")
-        if not (isinstance(ids, list) and 1 <= len(ids) <= MAX_ITEMS
-                and all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in ids)
-                and len(set(ids)) == len(ids)):
-            abort(400, "ids must be a list of distinct item ids")
+        ids, before = item_ids(body), body.get("before")
         if before is not None and not (isinstance(before, str) and ITEM_ID.fullmatch(before)
                                        and before not in ids):
             abort(400, "before must be the id of an item not moved, or null")
         limiter.reserve_writes(1)  # the list document only
         store.move_items(list_id, ids, before, change())
+        return "", 204
+
+    @app.post("/lists/<list_id>/items/delete")
+    def delete_items(list_id):
+        """Deletes items in one change: a section with its items."""
+        check_id(LIST_ID, list_id)
+        ids = item_ids(json_body())
+        limiter.reserve_writes(len(ids) + 1)  # the items and the list
+        store.delete_items(list_id, ids, change())
         return "", 204
 
     def check_new_list(list_id):
@@ -208,6 +213,15 @@ def page_headers(root):
     with open(os.path.join(root, "app.yaml")) as f:
         handlers = yaml.safe_load(f)["handlers"]
     return next(h["http_headers"] for h in handlers if h["url"] == "/")
+
+
+def item_ids(body):
+    ids = body.get("ids")
+    if not (isinstance(ids, list) and 1 <= len(ids) <= MAX_ITEMS
+            and all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in ids)
+            and len(set(ids)) == len(ids)):
+        abort(400, "ids must be a list of distinct item ids")
+    return ids
 
 
 def change(now=None):
