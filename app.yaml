@@ -24,10 +24,24 @@ handlers:
     upload: static/index\.html
     expiration: 1m
     secure: always
-
-  - url: /(lists|items)/.*
-    script: auto
-    secure: always
+    # tests/test_headers.py checks the hashes against index.html's inline
+    # <script> and <style>; when they change, it prints the new ones.
+    # frame-ancestors: Telegram Web shows Mini Apps in a frame.
+    http_headers:
+      Content-Security-Policy: "default-src 'none'; script-src 'sha256-CXOpqwYgJqAAMtyFUNla+clFf1lruU7zeLaP/aONnKo=' https://telegram.org; style-src 'sha256-IXSJz3Ud+mSRDKvAfB3MgXmqM5eg5NvRdPdKNc+EY40='; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
+      Strict-Transport-Security: max-age=31536000
+      X-Content-Type-Options: nosniff
+      Referrer-Policy: no-referrer
+      Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+      Cross-Origin-Opener-Policy: same-origin
+      Cross-Origin-Resource-Policy: same-origin
+      # credentialless still lets the Telegram script load
+      Cross-Origin-Embedder-Policy: credentialless
 
   - url: /_ah/warmup
     script: auto
+
+  # Everything else goes to the app, whose 404s carry the security headers too.
+  - url: /.*
+    script: auto
+    secure: always

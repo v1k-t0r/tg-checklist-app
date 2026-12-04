@@ -1,0 +1,53 @@
+"""Security headers, and the page's CSP hashes against its inline script and style."""
+
+import base64
+import hashlib
+import os
+import re
+
+import pytest
+
+from api import SECURITY_HEADERS, create_app, page_headers
+from test_app import LIST, TOKEN, MemoryStore, sign
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture
+def client():
+    return create_app(MemoryStore(), TOKEN).test_client()
+
+
+@pytest.fixture
+def auth():
+    return {"Authorization": "tma " + sign()}
+
+
+def inline_hash(tag):
+    with open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8") as f:
+        blocks = re.findall(rf"<{tag}>(.*?)</{tag}>", f.read(), re.S)
+    assert len(blocks) == 1, f"expected one inline <{tag}>"
+    return "'sha256-" + base64.b64encode(hashlib.sha256(blocks[0].encode()).digest()).decode() + "'"
+
+
+@pytest.mark.parametrize("tag,directive", [("script", "script-src"), ("style", "style-src")])
+def test_csp_hashes(tag, directive):
+    csp = page_headers(ROOT)["Content-Security-Policy"]
+    sources = re.search(rf"{directive} ([^;]*)", csp).group(1).split()
+    want = inline_hash(tag)
+    assert want in sources, f"index.html's <{tag}> changed: in app.yaml, set {directive} to {want}"
+
+
+def test_page_headers(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    for name, value in page_headers(ROOT).items():
+        assert r.headers[name] == value
+    assert "frame-ancestors https://web.telegram.org" in r.headers["Content-Security-Policy"]
+
+
+@pytest.mark.parametrize("path", [f"/lists/{LIST}", "/robots.txt"])
+def test_app_headers(client, auth, path):
+    r = client.get(path, headers=auth)
+    for name, value in SECURITY_HEADERS.items():
+        assert r.headers[name] == value

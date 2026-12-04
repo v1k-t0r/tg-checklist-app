@@ -53,12 +53,13 @@ Messages you might see:
 | `auth.py` | Validation of Telegram's signed init data |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
-| `app.yaml` | App Engine settings: one F1 instance, always on |
+| `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
 | `terraform/` | Google Cloud setup |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; report only |
 | `ruff.toml` | Lint and security rules for Ruff |
+| `.zap/rules.tsv` | ZAP findings accepted on purpose, with the reasons |
 | `tests/` | Unit tests; `test_store.py` needs the Firestore emulator |
 
 ## Setup
@@ -180,6 +181,9 @@ bucket and the image repository). Push access to `master` still means access to 
   workflow). The token is read at startup.
 - **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))
   and push.
+- **Security headers:** the page's are in `app.yaml`, the API's in `api.py`. The page's
+  Content-Security-Policy allows its inline script and style by hash: after editing either,
+  `pytest tests/test_headers.py` fails and prints the new hash for `app.yaml`.
 - **Security scans:** CodeQL findings are under the repository's **Security > Code scanning**.
   ZAP reports are the `zap_scan` artifact of each **Deploy** and **DAST** run. Also turn on GitHub's own
   **Secret Protection** (secret scanning and push protection) under **Settings > Advanced

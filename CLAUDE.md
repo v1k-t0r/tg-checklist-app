@@ -12,6 +12,9 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 - `tests/test_app.py` uses an in-memory `MemoryStore`; keep it in step with `store.py` when the
   store changes.
 - UI changes: check them in a browser against a local server, not just with tests.
+- Any edit to `index.html`'s inline `<script>` or `<style>` changes its CSP hash: copy the new
+  hash that `tests/test_headers.py` prints into `app.yaml`. The page may load scripts only from
+  itself and telegram.org, and may not use inline event handlers or `style` attributes.
 
 ## Deploying
 

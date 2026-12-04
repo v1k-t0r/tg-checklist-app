@@ -1,0 +1,9 @@
+# ZAP baseline rules: id, action (IGNORE, WARN or FAIL), reason. Tab separated.
+# Accepted findings only; anything not listed reports as usual.
+90003	IGNORE	(Sub Resource Integrity Attribute Missing: telegram-web-app.js changes in place; the CSP limits scripts to telegram.org)
+10017	IGNORE	(Cross-Domain JavaScript Source File Inclusion: telegram-web-app.js, as Telegram requires)
+10027	IGNORE	(Information Disclosure - Suspicious Comments: ordinary code comments in a public repository)
+10109	IGNORE	(Modern Web Application: informational)
+10049	IGNORE	(Storable and Cacheable Content: the page is cached for 1 minute on purpose; the API sends no-store)
+10015	IGNORE	(Re-examine Cache-control Directives: same)
+10050	IGNORE	(Retrieved from Cache: same)

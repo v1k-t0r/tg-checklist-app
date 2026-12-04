@@ -22,6 +22,16 @@ ITEM_ID = re.compile(r"[0-9a-f]{28}")
 # Firestore documents written per change: the item, and the list's version.
 WRITES_PER_CHANGE = 2
 
+# On every response from the app: the API's JSON, and 404s. The page's own
+# headers are in app.yaml.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Strict-Transport-Security": "max-age=31536000",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+
 
 def create_app(store, bot_token, max_age=86400, limiter=None):
     limiter = limiter or Limiter()
@@ -42,8 +52,10 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         limiter.check_request(g.user_id, "read" if request.method == "GET" else "write")
 
     @app.after_request
-    def no_store(resp):
+    def headers(resp):
         resp.headers.setdefault("Cache-Control", "no-store")
+        for name, value in SECURITY_HEADERS.items():
+            resp.headers.setdefault(name, value)
         return resp
 
     @app.errorhandler(HTTPException)
@@ -179,13 +191,23 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         return ""
 
     if not os.environ.get("GAE_ENV"):
-        # In production app.yaml's static handler serves this.
+        # In production app.yaml's static handler serves this. Same headers, so
+        # that a page change the CSP blocks shows up locally too.
         @app.get("/")
         def index():
-            with open(os.path.join(app.root_path, "static", "index.html")) as f:
-                return f.read()
+            with open(os.path.join(app.root_path, "static", "index.html"), encoding="utf-8") as f:
+                return f.read(), page_headers(app.root_path)
 
     return app
+
+
+def page_headers(root):
+    """The page's headers from app.yaml's static handler."""
+    import yaml  # requirements-dev.txt: only local runs serve the page
+
+    with open(os.path.join(root, "app.yaml")) as f:
+        handlers = yaml.safe_load(f)["handlers"]
+    return next(h["http_headers"] for h in handlers if h["url"] == "/")
 
 
 def change(now=None):
