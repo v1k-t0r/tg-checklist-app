@@ -53,6 +53,15 @@
   li .grip { width: 36px; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: grab; }
   li .grip:disabled { visibility: hidden; }
   li .grip + label { padding-left: 0; }
+  /* Section headers */
+  li.section { min-height: 40px; background: color-mix(in srgb, var(--hint) 10%, var(--card)); }
+  li .section-name { flex: 1; min-width: 0; width: auto; padding: 10px 0; text-align: left; color: var(--hint);
+                     font-size: 13px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; overflow-wrap: anywhere; }
+  li .section-name:disabled { cursor: default; }
+  li .section-name .count { margin-left: 8px; font-weight: normal; letter-spacing: 0; text-transform: none; }
+  li .section-input { flex: 1; min-width: 0; width: auto; height: auto; margin: 6px 0; padding: 6px 10px;
+                      border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px; }
+  li .section-input:last-child { margin-right: 14px; }
   li.dragging { z-index: 1; background: var(--card); box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
   body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
   .bone { flex: 1; height: 14px; margin: 0 14px; border-radius: 7px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
@@ -70,8 +79,9 @@
   #toast.show { opacity: .92; }
   @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
-  #actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+  #actions { display: flex; justify-content: space-between; margin-top: 8px; }
   #actions button { padding: 10px 4px; color: var(--danger); }
+  #actions #add-section { color: var(--accent); }
   #gone { text-align: center; margin: 32px 0; }
   #gone p { color: var(--hint); }
   #status { color: var(--danger); }
@@ -96,6 +106,7 @@
   </ul>
   <p id="empty" hidden>Nothing here yet. Add the first item.</p>
   <div id="actions" hidden>
+    <button id="add-section" type="button">Add section</button>
     <button id="delete" type="button">Delete list</button>
   </div>
   <section id="gone" hidden>
@@ -122,6 +133,7 @@
   let epoch = 0;     // bumped by each mutation; outdates polls already in flight
   let timer, polling = false, stopped = false;
   let drag = null;   // the item being dragged; polls wait until it's dropped
+  let editing = null; // id of the section being named, or 'new'; polls wait for it too
 
   function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -175,62 +187,20 @@
     const active = document.activeElement, row = ul.contains(active) && active.closest('li');
     const refocus = row && `li[data-id="${row.dataset.id}"] ` +
       (active.classList.contains('grip') ? '.grip' : active.tagName === 'INPUT' ? 'input' : 'button:not(.grip)');
-    ul.replaceChildren(...items.map(item => {
-      const li = document.createElement('li');
-      li.className = (item.done ? 'done' : '') + (fresh.has(item.id) ? ' fresh' : '');
-      li.dataset.id = item.id;
-      const grip = document.createElement('button');
-      grip.type = 'button';
-      grip.className = 'grip';
-      grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">' +
-        [3, 8, 13].map(y => `<circle cx="2" cy="${y}" r="1.5"/><circle cx="8" cy="${y}" r="1.5"/>`).join('') + '</svg>';
-      grip.disabled = !!item.saving;
-      grip.setAttribute('aria-label', 'Move ' + item.text + ' (use the up and down arrows)');
-      grip.onpointerdown = e => startDrag(e, li);
-      grip.onkeydown = e => {
-        const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-        if (!step) return;
-        e.preventDefault();
-        const to = items.findIndex(i => i.id === item.id) + step;
-        if (to < 0 || to >= items.length) return;
-        moveItem(item.id, to);
-      };
-      const label = document.createElement('label');
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.checked = item.done;
-      box.disabled = !!item.saving;
-      box.onchange = () => toggle(item, box.checked);
-      const body = document.createElement('span');
-      body.className = 'body';
-      const span = document.createElement('span');
-      span.className = 'text';
-      span.textContent = item.text;
-      body.append(span);
-      // updated_by_name is whoever changed the item last, which for a checked
-      // item is who checked it: the app only changes items by ticking them.
-      if (item.done && item.updated_by_name) {
-        const by = document.createElement('small');
-        by.className = 'by';
-        by.textContent = item.updated_by_name;
-        body.append(by);
-      }
-      label.append(box, body);
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.textContent = '×';
-      del.disabled = !!item.saving;
-      del.setAttribute('aria-label', 'Delete ' + item.text);
-      del.onclick = () => remove(item);
-      li.append(grip, label, del);
-      return li;
-    }));
+    const rows = items.map(item => item.header ? sectionRow(item) : itemRow(item));
+    if (editing === 'new') rows.push(sectionRow({ id: 'new', text: '', header: true }));
+    ul.replaceChildren(...rows);
     if (refocus) ul.querySelector(refocus)?.focus();
-    ul.hidden = deleted || !items.length;
-    $('empty').hidden = deleted || !!items.length;
+    if (editing) {
+      const input = ul.querySelector('.section-input');
+      input?.focus();
+      input?.select();
+    }
+    ul.hidden = deleted || !rows.length;
+    $('empty').hidden = deleted || !!rows.length;
     $('form').hidden = $('share').hidden = deleted;
     $('rename').disabled = deleted;
-    if (deleted) endRename(false);
+    if (deleted) { endRename(false); editing = null; }
     showHeader();
     // Shared messages carry the name, so a list needs one before it's shared.
     $('share').disabled = !name;
@@ -240,6 +210,108 @@
     // Only lists that exist on the server can be deleted.
     $('actions').hidden = deleted || !(version > 0 || items.length);
     fresh.clear();
+  }
+
+  function gripFor(item, li) {
+    const grip = document.createElement('button');
+    grip.type = 'button';
+    grip.className = 'grip';
+    grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">' +
+      [3, 8, 13].map(y => `<circle cx="2" cy="${y}" r="1.5"/><circle cx="8" cy="${y}" r="1.5"/>`).join('') + '</svg>';
+    grip.disabled = !!item.saving;
+    grip.setAttribute('aria-label', 'Move ' + item.text + ' (use the up and down arrows)');
+    grip.onpointerdown = e => startDrag(e, li);
+    grip.onkeydown = e => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const moving = block(item.id);
+      const rest = items.filter(i => !moving.includes(i));
+      const from = items.indexOf(moving[0]);
+      if (step < 0 ? from === 0 : from === rest.length) return;
+      // An item moves one row; a section moves past the neighbouring section.
+      let to = from + step;
+      if (item.header && step < 0) while (to > 0 && !rest[to].header) to--;
+      if (item.header && step > 0) while (to < rest.length && !rest[to].header) to++;
+      moveBlock(item.id, to);
+    };
+    return grip;
+  }
+
+  function deleteButton(item, what) {
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '×';
+    del.disabled = !!item.saving;
+    del.setAttribute('aria-label', `Delete ${what} ${item.text}`);
+    del.onclick = () => remove(item);
+    return del;
+  }
+
+  // A header row: its name, or a field while it's being named.
+  function sectionRow(item) {
+    const li = document.createElement('li');
+    li.className = 'section' + (fresh.has(item.id) ? ' fresh' : '');
+    li.dataset.id = item.id;
+    const grip = gripFor(item, li);
+    if (editing === item.id) {
+      const input = document.createElement('input');
+      input.className = 'section-input';
+      input.value = item.text;
+      input.maxLength = 100;
+      input.placeholder = 'Section name';
+      input.autocomplete = 'off';
+      input.enterKeyHint = 'done';
+      input.setAttribute('aria-label', 'Section name');
+      input.onkeydown = e => {
+        if (e.key === 'Enter') { e.preventDefault(); endEdit(true); }
+        if (e.key === 'Escape') endEdit(false);
+      };
+      input.onblur = () => endEdit(true);
+      if (item.id === 'new') grip.disabled = true;
+      li.append(grip, input);
+      if (item.id !== 'new') li.append(deleteButton(item, 'section'));
+      return li;
+    }
+    const label = document.createElement('button');
+    label.type = 'button';
+    label.className = 'section-name';
+    label.textContent = item.text;
+    label.disabled = !!item.saving;
+    label.setAttribute('aria-label', `Rename section ${item.text}`);
+    label.onclick = () => startEdit(item.id);
+    li.append(grip, label, deleteButton(item, 'section'));
+    return li;
+  }
+
+  function itemRow(item) {
+    const li = document.createElement('li');
+    li.className = (item.done ? 'done' : '') + (fresh.has(item.id) ? ' fresh' : '');
+    li.dataset.id = item.id;
+    const grip = gripFor(item, li);
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = item.done;
+    box.disabled = !!item.saving;
+    box.onchange = () => toggle(item, box.checked);
+    const body = document.createElement('span');
+    body.className = 'body';
+    const span = document.createElement('span');
+    span.className = 'text';
+    span.textContent = item.text;
+    body.append(span);
+    // updated_by_name is whoever changed the item last, which for a checked
+    // item is who checked it: the app only changes items by ticking them.
+    if (item.done && item.updated_by_name) {
+      const by = document.createElement('small');
+      by.className = 'by';
+      by.textContent = item.updated_by_name;
+      body.append(by);
+    }
+    label.append(box, body);
+    li.append(grip, label, deleteButton(item, 'item'));
+    return li;
   }
 
   function toast(msg) {
@@ -259,14 +331,14 @@
     const before = new Map(items.map(i => [i.id, i]));
     const after = new Set(data.items.map(i => i.id));
     const who = new Set();
-    let added = 0, checked = 0, unchecked = 0, edited = 0;
+    let added = 0, checked = 0, unchecked = 0, edited = 0, addedSections = 0, renamedSections = 0;
     for (const item of data.items) {
       const was = before.get(item.id);
       if (item.updated_by === me || (was && was.text === item.text && was.done === item.done)) continue;
       fresh.add(item.id);
       who.add(item.updated_by_name);
-      if (!was) added++;
-      else if (was.text !== item.text) edited++;
+      if (!was) item.header ? addedSections++ : added++;
+      else if (was.text !== item.text) item.header ? renamedSections++ : edited++;
       else if (item.done) checked++;
       else unchecked++;
     }
@@ -280,6 +352,8 @@
       checked && 'checked off ' + plural(checked, 'item'),
       unchecked && 'unchecked ' + plural(unchecked, 'item'),
       edited && 'edited ' + plural(edited, 'item'),
+      addedSections && 'added ' + plural(addedSections, 'section'),
+      renamedSections && 'renamed ' + plural(renamedSections, 'section'),
       removed && 'removed ' + plural(removed, 'item'),
       moved && 'reordered the list',
       renamed && `renamed the list to “${data.name}”`,
@@ -345,24 +419,52 @@
            () => api('DELETE', '/items/' + item.id));
   }
 
-  // Moves an item to index in items. The server takes the item it now goes
-  // before; items still being added have no id yet and are last anyway.
-  function moveItem(id, index) {
-    const from = items.findIndex(i => i.id === id);
-    if (from < 0 || from === index) return render();
-    const next = items.filter(i => i.id !== id);
-    next.splice(index, 0, items[from]);
-    const before = next.slice(index + 1).find(i => !i.saving)?.id ?? null;
+  // What moves with an item: just the item, or a section with its items (up to
+  // the next section).
+  function block(id) {
+    const i = items.findIndex(x => x.id === id);
+    if (i < 0) return [];
+    let j = i + 1;
+    if (items[i].header) while (j < items.length && !items[j].header) j++;
+    return items.slice(i, j);
+  }
+
+  // Moves the block starting at id to index among the other items. The server
+  // takes the item it now goes before; items still being added have no id yet,
+  // and stay last on the server until they're saved.
+  function moveBlock(id, index) {
+    const moving = block(id);
+    const rest = items.filter(i => !moving.includes(i));
+    if (!moving.length || index === items.indexOf(moving[0])) return render();
+    const next = [...rest.slice(0, index), ...moving, ...rest.slice(index)];
+    const before = rest.slice(index).find(i => !i.saving)?.id ?? null;
+    const ids = moving.filter(i => !i.saving).map(i => i.id);
     tg.HapticFeedback?.impactOccurred('light');
-    mutate(() => { items = next; }, () => api('POST', `/items/${id}/move`, { before }));
+    mutate(() => { items = next; },
+           () => api('POST', `/lists/${listId}/move`, { ids, before }));
   }
 
   // Drag by the handle: the row follows the pointer, and the other rows make
   // room as it passes their middle. Pointer events cover touch and mouse.
   function startDrag(e, li) {
-    if (e.button > 0 || drag || stopped) return;
+    if (e.button > 0 || drag || editing || stopped) return;
     e.preventDefault();
     const ul = $('list');
+    // A section folds up while dragged: its items leave the list and come back
+    // under it when it's dropped (render() redraws them).
+    const folded = [];
+    if (li.classList.contains('section')) {
+      while (li.nextElementSibling && !li.nextElementSibling.classList.contains('section')) {
+        folded.push(li.nextElementSibling);
+        li.nextElementSibling.remove();
+      }
+      if (folded.length) {
+        const count = document.createElement('span');
+        count.className = 'count';
+        count.textContent = plural(folded.length, 'item');
+        li.querySelector('.section-name').append(count);
+      }
+    }
     drag = { li, pointer: e.pointerId, y: e.clientY,
              grab: e.clientY - ul.getBoundingClientRect().top - li.offsetTop };
     epoch++; // a poll in flight would redraw the list
@@ -407,7 +509,7 @@
     li.classList.remove('dragging');
     document.body.classList.remove('dragging');
     tg.enableVerticalSwipes?.();
-    moveItem(li.dataset.id, [...$('list').children].indexOf(li));
+    moveBlock(li.dataset.id, [...$('list').children].indexOf(li));
     poll();
   }
 
@@ -448,12 +550,38 @@
     if (!ok && !stopped && !$('text').value) $('text').value = text;
   }
 
+  // Sections are named in place: 'new' adds one at the end.
+  function startEdit(id) {
+    if (editing || drag || stopped) return;
+    editing = id;
+    epoch++; // a poll in flight would redraw the list
+    render();
+  }
+
+  function endEdit(save) {
+    if (!editing) return;
+    const id = editing;
+    const text = $('list').querySelector('.section-input')?.value.trim().replace(/\s+/g, ' ') || '';
+    editing = null;
+    const item = items.find(i => i.id === id);
+    if (save && text && id === 'new') {
+      mutate(() => { items = [...items, { id: 'tmp-' + newId(), text, done: false, header: true, saving: true }]; },
+             () => api('POST', `/lists/${listId}/items`, { text, header: true }));
+    } else if (save && text && item && text !== item.text) {
+      mutate(() => { items = items.map(i => i.id === id ? { ...i, text } : i); },
+             () => api('PATCH', '/items/' + id, { text }));
+    } else {
+      render();
+    }
+    poll();
+  }
+
   // Telegram can minimize the app without hiding the document (isActive, Bot API 8.0+).
   const visible = () => !document.hidden && tg.isActive !== false;
 
   async function poll() {
     clearTimeout(timer);
-    if (stopped || polling || pending || drag || !visible()) return; // mutate() and endDrag() poll when done
+    if (stopped || polling || pending || drag || editing || !visible()) return; // mutate(), endDrag() and endEdit() poll when done
     polling = true;
     const started = epoch;
     let again = false;
@@ -539,6 +667,7 @@
     $('share').onclick = share;
     $('rename').onclick = startRename;
     $('delete').onclick = deleteList;
+    $('add-section').onclick = () => startEdit('new');
     $('new-list').onclick = newList;
     $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };
     // Tapping the field of an unnamed list starts editing too.

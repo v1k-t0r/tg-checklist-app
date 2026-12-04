@@ -4,7 +4,8 @@ lists/{id}: id, name (absent until renamed), version, item_count, deleted (set o
             the list is deleted, with no items left), order (all item ids, in the
             list's order; see _full_order), and the last change:
             updated_by, updated_by_name, updated_at
-items/{id}: id, list_id, text, done, updated_by, updated_by_name, updated_at
+items/{id}: id, list_id, text, done, header (true for section headers, which
+            are never done; absent otherwise), updated_by, updated_by_name, updated_at
 
 updated_by_name is the Telegram "@username" or first name, shown to others
 with the list's link.
@@ -161,19 +162,25 @@ class FirestoreStore:
 
         return self._run(txn)
 
-    def move_item(self, item_id, before, change):
-        """Move the item before another one in its list, or last if before is None
-        or no longer in the list. Reads and writes only the item and its list."""
-        ref = self._item(item_id)
+    def move_items(self, list_id, ids, before, change):
+        """Move items, in the given order, before another item, or last if before is
+        None or no longer in the list. Ids no longer in the list are ignored.
+        Reads and writes only the list."""
+        ref = self._list(list_id)
 
         @firestore.transactional
         def txn(tx):
-            list_id = self._get(ref, tx)["list_id"]
-            lst = self._get(self._list(list_id), tx)
-            ids = [i for i in self._full_order(tx, list_id, lst) if i != item_id]
-            ids.insert(ids.index(before) if before in ids else len(ids), item_id)
-            tx.update(self._list(list_id), {
-                "order": ids,
+            lst = self._get(ref, tx)
+            if lst.get("deleted"):
+                raise Gone
+            order = self._full_order(tx, list_id, lst)
+            moving = [i for i in ids if i in set(order)]
+            if not moving:
+                return
+            rest = [i for i in order if i not in set(moving)]
+            at = rest.index(before) if before in rest else len(rest)
+            tx.update(ref, {
+                "order": rest[:at] + moving + rest[at:],
                 "version": firestore.Increment(1),
                 **_change(change),
             })

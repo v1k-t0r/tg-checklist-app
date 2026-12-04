@@ -9,7 +9,7 @@ from werkzeug.exceptions import HTTPException
 
 from auth import AuthError, validate_init_data
 from limits import Limited, Limiter
-from store import Gone, ListFull, NotFound
+from store import MAX_ITEMS, Gone, ListFull, NotFound
 
 MAX_TEXT = 500
 MAX_NAME = 100
@@ -107,6 +107,24 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         store.delete_list(list_id, change())
         return "", 204
 
+    @app.post("/lists/<list_id>/move")
+    def move_items(list_id):
+        """Moves items (an item, or a section with its items) before another item,
+        or last if before is null."""
+        check_id(LIST_ID, list_id)
+        body = json_body()
+        ids, before = body.get("ids"), body.get("before")
+        if not (isinstance(ids, list) and 1 <= len(ids) <= MAX_ITEMS
+                and all(isinstance(i, str) and ITEM_ID.fullmatch(i) for i in ids)
+                and len(set(ids)) == len(ids)):
+            abort(400, "ids must be a list of distinct item ids")
+        if before is not None and not (isinstance(before, str) and ITEM_ID.fullmatch(before)
+                                       and before not in ids):
+            abort(400, "before must be the id of an item not moved, or null")
+        limiter.reserve_writes(1)  # the list document only
+        store.move_items(list_id, ids, before, change())
+        return "", 204
+
     def check_new_list(list_id):
         # The list's version is only read when the user is out of new lists.
         if not limiter.may_create_list(g.user_id) and store.list_version(list_id) == 0:
@@ -115,13 +133,17 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
     @app.post("/lists/<list_id>/items")
     def add_item(list_id):
         check_id(LIST_ID, list_id)
+        body = json_body()
+        header = body.get("header", False)
+        if not isinstance(header, bool):
+            abort(400, "header must be a boolean")
         now = utcnow()
         item = {
             "id": f"{int(now.timestamp() * 1000):012x}{secrets.token_hex(8)}",
             "list_id": list_id,
-            "text": clean_text(json_body().get("text")),
+            "text": clean_text(body.get("text")),
             "done": False,
-        } | change(now)
+        } | ({"header": True} if header else {}) | change(now)
         check_new_list(list_id)
         limiter.reserve_writes(WRITES_PER_CHANGE)
         if store.add_item(item):
@@ -144,18 +166,6 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         changes |= change()
         limiter.reserve_writes(WRITES_PER_CHANGE)
         return jsonify(to_json(store.patch_item(item_id, changes)))
-
-    @app.post("/items/<item_id>/move")
-    def move_item(item_id):
-        """Moves the item before another one, or last if before is null."""
-        check_id(ITEM_ID, item_id)
-        before = json_body().get("before")
-        if before is not None and not (isinstance(before, str) and ITEM_ID.fullmatch(before)
-                                       and before != item_id):
-            abort(400, "before must be another item's id, or null")
-        limiter.reserve_writes(1)  # the list document only
-        store.move_item(item_id, before, change())
-        return "", 204
 
     @app.delete("/items/<item_id>")
     def delete_item(item_id):

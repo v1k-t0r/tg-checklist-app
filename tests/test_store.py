@@ -88,7 +88,7 @@ def test_move(store):
     store.add_item(new_item(list_id="other", item_id="z"))
     ids = lambda: [i["id"] for i in store.list_items("L", store.list_info("L")["order"])]
     bob = BY | {"updated_by": 7, "updated_by_name": "Bob"}
-    store.move_item("c", "a", bob)
+    store.move_items("L", ["c"], "a", bob)
     assert ids() == ["c", "a", "b"]
     assert meta(store) == {"id": "L", "version": 4, "item_count": 3, "order": ["c", "a", "b"]} | bob
     store.rename_list("L", "Trip", BY)
@@ -97,11 +97,19 @@ def test_move(store):
     store.delete_item("a", BY)
     assert ids() == ["c", "b", "d"]
     assert meta(store)["order"] == ["c", "b", "d"]
-    store.move_item("b", None, BY)
-    store.move_item("c", "gone", BY)
+    store.move_items("L", ["b"], None, BY)
+    store.move_items("L", ["c"], "gone", BY)
     assert ids() == ["d", "b", "c"]
+    store.move_items("L", ["b", "d"], "c", BY)  # a group
+    assert ids() == ["b", "d", "c"]
+    version = meta(store)["version"]
+    store.move_items("L", ["a"], None, BY)  # deleted: nothing to move
+    assert meta(store)["version"] == version
     with pytest.raises(NotFound):
-        store.move_item("a", None, BY)
+        store.move_items("nope", ["a"], None, BY)
+    store.delete_list("L", BY)
+    with pytest.raises(Gone):
+        store.move_items("L", ["b"], None, BY)
     assert [i["id"] for i in store.list_items("other")] == ["z"]
 
 
@@ -116,7 +124,7 @@ def test_order_built_for_old_lists(store):
     store.add_item(new_item(item_id="d"))
     assert meta(store)["order"] == ["a", "c", "d"]
     lists.document("L").update({"order": firestore.DELETE_FIELD})
-    store.move_item("a", None, BY)
+    store.move_items("L", ["a"], None, BY)
     assert meta(store)["order"] == ["c", "d", "a"]
     assert [i["id"] for i in store.list_items("L", store.list_info("L")["order"])] == ["c", "d", "a"]
 

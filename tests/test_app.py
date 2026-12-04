@@ -49,14 +49,18 @@ class MemoryStore:
         return store_module.sort_items((i for i in self.items.values() if i["list_id"] == list_id),
                                        order)
 
-    def move_item(self, item_id, before, change):
-        if item_id not in self.items:
+    def move_items(self, list_id, ids, before, change):
+        if list_id not in self.versions:
             raise store_module.NotFound
-        list_id = self.items[item_id]["list_id"]
-        ids = [i["id"] for i in self.list_items(list_id, self.orders.get(list_id, []))
-               if i["id"] != item_id]
-        ids.insert(ids.index(before) if before in ids else len(ids), item_id)
-        self.orders[list_id] = ids
+        if list_id in self.deleted:
+            raise store_module.Gone
+        order = [i["id"] for i in self.list_items(list_id, self.orders.get(list_id, []))]
+        moving = [i for i in ids if i in order]
+        if not moving:
+            return
+        rest = [i for i in order if i not in moving]
+        at = rest.index(before) if before in rest else len(rest)
+        self.orders[list_id] = rest[:at] + moving + rest[at:]
         self._bump(list_id, change)
 
     def _bump(self, list_id, change):
@@ -244,28 +248,53 @@ def test_move(client, auth):
         ids.append(client.post(url + "/items", json={"text": text}, headers=auth).json["id"])
         time.sleep(0.002)
     texts = lambda: "".join(i["text"] for i in client.get(url, headers=auth).json["items"])
-    move = lambda i, before: client.post(f"/items/{ids[i]}/move", json={"before": before},
-                                         headers=auth).status_code
+    move = lambda moving, before, list_url=url: client.post(
+        list_url + "/move", json={"ids": [ids[i] for i in moving], "before": before},
+        headers=auth).status_code
 
     version = client.get(url, headers=auth).json["version"]
-    assert move(3, ids[0]) == 204  # d first
+    assert move([3], ids[0]) == 204  # d first
     assert texts() == "dabc"
     assert client.get(f"{url}?since={version}", headers=auth).status_code == 200
-    assert move(0, None) == 204  # a last
+    assert move([0], None) == 204  # a last
     assert texts() == "dbca"
-    assert client.post(f"/items/{ids[1]}/move", json={}, headers=auth).status_code == 204
-    assert texts() == "dcab"
-    client.delete(f"/items/{ids[2]}", headers=auth)
-    assert move(3, ids[2]) == 204  # before a deleted item: last
+    assert move([3, 1], ids[2]) == 204  # a group, in the given order
+    assert texts() == "dbca"
+    assert move([1, 2], None) == 204
+    assert texts() == "dabc"
+    client.delete(f"/items/{ids[1]}", headers=auth)
+    assert move([1, 3], ids[0]) == 204  # deleted ids are ignored
+    assert texts() == "dac"
+    assert move([2], ids[1]) == 204  # before a deleted item: last
     e = client.post(url + "/items", json={"text": "e"}, headers=auth).json
-    assert texts() == "abde"  # new items go last
-    assert move(0, e["id"]) == 204
-    assert texts() == "bdae"
+    assert texts() == "dace"  # new items go last
+    assert move([0], e["id"]) == 204
+    assert texts() == "dcae"
 
-    for before in (ids[0], 5, "x", "0" * 27):
-        assert move(0, before) == 400
-    assert client.post("/items/" + "0" * 28 + "/move", json={"before": None},
-                       headers=auth).status_code == 404
+    for moving, before in (([0], ids[0]), ([], None), ([0, 0], None), ([0], 5), ([0], "x")):
+        assert move(moving, before) == 400
+    for bad in ("x", ["0" * 27], [5], ["0" * 28] * 201):
+        assert client.post(url + "/move", json={"ids": bad, "before": None},
+                           headers=auth).status_code in (400, 413)
+    assert move([0], None, "/lists/" + "cd" * 16) == 404  # no such list
+    client.delete(url, headers=auth)
+    assert move([0], None) == 410
+
+
+def test_header(client, auth):
+    url = f"/lists/{LIST}"
+    r = client.post(url + "/items", json={"text": " Dairy ", "header": True}, headers=auth)
+    assert r.status_code == 201
+    assert (r.json["text"], r.json["header"], r.json["done"]) == ("Dairy", True, False)
+    assert "header" not in client.post(url + "/items", json={"text": "milk", "header": False},
+                                       headers=auth).json
+    patched = client.patch(f"/items/{r.json['id']}", json={"text": "Fridge"}, headers=auth).json
+    assert (patched["text"], patched["header"]) == ("Fridge", True)
+    got = client.get(url, headers=auth).json["items"]
+    assert [(i["text"], i.get("header", False)) for i in got] == [("Fridge", True), ("milk", False)]
+    for header in ("yes", 1, None):
+        assert client.post(url + "/items", json={"text": "x", "header": header},
+                           headers=auth).status_code == 400
 
 
 def test_list_full(client, auth, monkeypatch):
