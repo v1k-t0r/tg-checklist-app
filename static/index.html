@@ -58,6 +58,11 @@
   li .section-name { flex: 1; min-width: 0; width: auto; padding: 10px 0; text-align: left; color: var(--hint);
                      font-size: 13px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; overflow-wrap: anywhere; }
   li .section-name:disabled { cursor: default; }
+  /* Collapse toggle: the chevron points right while the section is collapsed */
+  li .fold { width: 28px; font-size: 0; display: flex; align-items: center; justify-content: center; }
+  li .fold svg { transition: transform .15s; }
+  li .fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+  li .grip + .fold + .section-name { padding-left: 2px; }
   li .section-name .count { margin-left: 8px; font-weight: normal; letter-spacing: 0; text-transform: none; }
   li .section-input { flex: 1; min-width: 0; width: auto; height: auto; margin: 6px 0; padding: 6px 10px;
                       border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px; }
@@ -77,7 +82,7 @@
            background: var(--text); color: var(--bg); font-size: 15px; text-align: center;
            opacity: 0; transition: opacity .3s; pointer-events: none; }
   #toast.show { opacity: .92; }
-  @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } li .fold svg { transition: none; } }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
   #actions { display: flex; justify-content: space-between; margin-top: 8px; }
   #actions button { padding: 10px 4px; color: var(--danger); }
@@ -134,6 +139,7 @@
   let timer, polling = false, stopped = false;
   let drag = null;   // the item being dragged; polls wait until it's dropped
   let editing = null; // id of the section being named, or 'new'; polls wait for it too
+  let collapsed = new Set(); // ids of sections collapsed on this device (see loadCollapsed)
 
   function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -186,8 +192,13 @@
     // Redrawing the rows would drop keyboard focus: put it back on the same control.
     const active = document.activeElement, row = ul.contains(active) && active.closest('li');
     const refocus = row && `li[data-id="${row.dataset.id}"] ` +
-      (active.classList.contains('grip') ? '.grip' : active.tagName === 'INPUT' ? 'input' : 'button:not(.grip)');
-    const rows = items.map(item => item.header ? sectionRow(item) : itemRow(item));
+      (active.tagName === 'INPUT' ? 'input' : active.classList[0] ? '.' + active.classList[0] : 'button:last-child');
+    const rows = [];
+    let section = null;
+    for (const item of items) {
+      if (item.header) section = item;
+      if (item.header || !collapsed.has(section?.id)) rows.push(item.header ? sectionRow(item) : itemRow(item));
+    }
     if (editing === 'new') rows.push(sectionRow({ id: 'new', text: '', header: true }));
     ul.replaceChildren(...rows);
     if (refocus) ul.querySelector(refocus)?.focus();
@@ -288,7 +299,23 @@
     label.disabled = !!item.saving;
     label.setAttribute('aria-label', `Rename section ${item.text}`);
     label.onclick = () => startEdit(item.id);
-    li.append(grip, label, deleteButton(item, 'section'));
+    const shut = collapsed.has(item.id);
+    const fold = document.createElement('button');
+    fold.type = 'button';
+    fold.className = 'fold';
+    fold.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
+    fold.setAttribute('aria-expanded', String(!shut));
+    fold.setAttribute('aria-label', (shut ? 'Expand' : 'Collapse') + ' section ' + item.text);
+    fold.onclick = () => setCollapsed(item.id, !shut);
+    const n = block(item.id).length - 1;
+    if (shut && n) {
+      const count = document.createElement('span');
+      count.className = 'count';
+      count.textContent = plural(n, 'item');
+      label.append(count);
+    }
+    li.append(grip, fold, label, deleteButton(item, 'section'));
     return li;
   }
 
@@ -427,6 +454,27 @@
            () => api('DELETE', '/items/' + item.id));
   }
 
+  // Collapsed sections are a view setting: kept per list on this device, not
+  // shared with others.
+  function loadCollapsed() {
+    try { collapsed = new Set(JSON.parse(localStorage.getItem('collapsed:' + listId)) || []); } catch { collapsed = new Set(); }
+  }
+
+  function setCollapsed(id, shut) {
+    if (shut === collapsed.has(id)) return;
+    if (shut) collapsed.add(id); else collapsed.delete(id);
+    // Forget sections that are gone.
+    const ids = [...collapsed].filter(c => items.some(i => i.header && i.id === c));
+    try { localStorage.setItem('collapsed:' + listId, JSON.stringify(ids)); } catch {}
+    render();
+  }
+
+  // The section an item at index i of list is in, if any.
+  function sectionOf(list, i) {
+    while (i >= 0 && !list[i].header) i--;
+    return list[i];
+  }
+
   // What moves with an item: just the item, or a section with its items (up to
   // the next section).
   function block(id) {
@@ -448,6 +496,9 @@
     const before = rest.slice(index).find(i => !i.saving)?.id ?? null;
     const ids = moving.filter(i => !i.saving).map(i => i.id);
     tg.HapticFeedback?.impactOccurred('light');
+    // An item moved into a collapsed section opens it, so it stays in sight.
+    const into = !moving[0].header && sectionOf(next, index);
+    if (into) setCollapsed(into.id, false);
     mutate(() => { items = next; },
            () => api('POST', `/lists/${listId}/move`, { ids, before }));
   }
@@ -549,7 +600,14 @@
     li.classList.remove('dragging');
     document.body.classList.remove('dragging');
     tg.enableVerticalSwipes?.();
-    moveBlock(li.dataset.id, [...$('list').children].indexOf(li));
+    // Collapsed sections hide their items, so the index comes from the neighbours:
+    // a section goes before the row after it, an item after the row before it.
+    const moving = block(li.dataset.id);
+    const rest = items.filter(i => !moving.includes(i));
+    const at = el => rest.findIndex(i => i.id === el.dataset.id);
+    const index = moving[0]?.header ? (li.nextElementSibling ? at(li.nextElementSibling) : rest.length)
+                                    : (li.previousElementSibling ? at(li.previousElementSibling) + 1 : 0);
+    moveBlock(li.dataset.id, index);
     poll();
   }
 
@@ -584,6 +642,8 @@
   }
 
   async function add(text) {
+    const last = sectionOf(items, items.length - 1);
+    if (last) setCollapsed(last.id, false);
     const ok = await mutate(
       () => { items = [...items, { id: 'tmp-' + newId(), text, done: false, saving: true }]; },
       () => api('POST', `/lists/${listId}/items`, { text }));
@@ -676,6 +736,7 @@
   function newList() {
     listId = newId();
     try { sessionStorage.setItem('listId', listId); } catch {}
+    loadCollapsed();
     epoch++;
     version = null;
     items = [];
@@ -703,6 +764,7 @@
     tg.ready();
     tg.expand();
     listId = resolveListId();
+    loadCollapsed();
     if (!listId) return fatal('This checklist link is not valid.');
     $('share').onclick = share;
     $('rename').onclick = startRename;

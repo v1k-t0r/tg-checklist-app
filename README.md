@@ -14,7 +14,10 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Delete an item:** tap **×**.
 - **Sections:** tap **Add section**, type its name and press Enter. A section is a header
   row at the end of the list; the items below it, up to the next section, are in it. Drag it
-  and its items come along. Tap its name to rename it, or **×** to delete it (its items stay). Sections count toward the 200-item limit.
+  and its items come along. Tap its name to rename it, or **×** to delete it (its items stay).
+  Tap the arrow beside the name to collapse or expand it; collapsed sections are remembered on
+  each device, not shared. An item moved or added into a collapsed section opens it. Sections
+  count toward the 200-item limit.
 - **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
   focus the handle and press the up or down arrow (a section moves past the next section). New items go to the end.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
