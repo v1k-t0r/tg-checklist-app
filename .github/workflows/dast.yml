@@ -2,7 +2,8 @@ name: DAST
 
 # Weekly ZAP baseline scan of the live app, for ZAP's new rules. deploy.yml
 # scans each new version before it gets traffic; see the dast job there.
-# Report only: the report is the run's zap_scan artifact.
+# Fails on any alert not accepted in .zap/rules.tsv, so GitHub emails about it;
+# production stays as it is. The report is the run's zap_scan artifact.
 on:
   schedule:
     - cron: "41 4 * * 1"
@@ -27,4 +28,4 @@ jobs:
           docker_name: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
           rules_file_name: .zap/rules.tsv # accepted findings
           allow_issue_writing: false
-          fail_action: false
+          fail_action: true

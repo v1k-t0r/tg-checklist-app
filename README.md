@@ -57,7 +57,7 @@ Messages you might see:
 | `terraform/` | Google Cloud setup |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
-| `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; report only |
+| `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
 | `ruff.toml` | Lint and security rules for Ruff |
 | `.zap/rules.tsv` | ZAP findings accepted on purpose, with the reasons |
 | `tests/` | Unit tests; `test_store.py` needs the Firestore emulator |
@@ -152,8 +152,9 @@ for short-lived Google credentials (`terraform/deploy.tf`).
 `.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
 changes) or manually. It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git
 history, deploys a version without traffic and checks that it starts. ZAP then scans that
-version (report only, in a job without Google Cloud credentials), and the run moves traffic to
-it and **deletes every other version without traffic**. A version that wasn't promoted is
+version, in a job without Google Cloud credentials; any finding not accepted in
+`.zap/rules.tsv` stops the release. Otherwise the run moves traffic to it and **deletes every
+other version without traffic**. A version that wasn't promoted is
 deleted too.
 
 Only `deploy.yml` on `master` of this repository can sign in. It acts as `github-deploy`:
