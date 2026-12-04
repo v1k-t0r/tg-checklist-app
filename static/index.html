@@ -264,10 +264,15 @@
       input.maxLength = 100;
       input.placeholder = 'Section name';
       input.autocomplete = 'off';
-      input.enterKeyHint = 'done';
+      input.enterKeyHint = item.id === 'new' ? 'next' : 'done';
       input.setAttribute('aria-label', 'Section name');
       input.onkeydown = e => {
-        if (e.key === 'Enter') { e.preventDefault(); endEdit(true); }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          endEdit(true);
+          // A new section gets its items next.
+          if (item.id === 'new') $('text').focus();
+        }
         if (e.key === 'Escape') endEdit(false);
       };
       input.onblur = () => endEdit(true);
