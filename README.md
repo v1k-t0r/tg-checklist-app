@@ -12,7 +12,8 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **My lists:** opening the app without a link reopens your last list. Tap **☰** to see the
   lists you've opened (up to 20, newest first): tap one to switch to it, **×** to remove it
   from the menu (the list itself stays), or **New list**. The menu is kept in Telegram's
-  CloudStorage, so it's the same on all your devices; deleted lists drop out of it.
+  CloudStorage, so it's the same on all your devices (before Telegram 6.9, on this device
+  only); deleted lists drop out of it.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
@@ -23,26 +24,26 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   remembered on each device, not shared. An item moved or added into a collapsed section opens
   it. Sections count toward the 200-item limit.
 - **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
-  focus the handle and press the up or down arrow (a section moves past the next section). New items go to the end.
+  focus the handle and press the up or down arrow (a section moves past the next section).
+  New items go to the end.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
   then only says who deleted it and offers to start a new list. This can't be undone.
   After 15 days the list is removed from the database, and the link starts a new, empty list.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
-- **Unused lists:** a list nobody has changed for 12 months is deleted, as if someone had
-  deleted it, but without a name.
-- **Privacy policy:** at `/privacy`, linked at the bottom of the **☰** menu.
   A name can be changed but not removed. Until a list has one, the title is a name field
   that says **Name this list to enable sharing**.
 - **Share the list:** tap **Share** and pick a chat (a list needs a name first); the message
   includes the list's name. Everyone who opens that link sees and edits the same list.
   Changes appear for everyone within about 5 seconds, highlighted, with a note saying who
   made them.
+- **Unused lists:** a list nobody has changed for 12 months is deleted automatically; its link
+  then just says the list was deleted.
+- **Privacy policy and version:** at the bottom of the **☰** menu (the policy is at `/privacy`).
 
 Anyone with the link can edit the list, so share it only with people you trust. They also see
 your Telegram @username (or first name, if you have none) on the changes you make. There is
-no way to revoke a link: start a new list instead. A list only stays reachable through its link,
-so keep the shared message, or pin it. Opening the app from the bot without a link starts a
-new list.
+no way to revoke a link: start a new list instead. Lists you've opened are in the **☰** menu;
+once you remove one from it, only its link leads back, so keep the shared message, or pin it.
 
 Messages you might see:
 
@@ -69,7 +70,7 @@ Messages you might see:
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
 | `terraform/` | Google Cloud setup |
-| `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote |
+| `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote, release |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
 | `ruff.toml` | Lint and security rules for Ruff |
@@ -88,10 +89,10 @@ Requires the [gcloud CLI](https://cloud.google.com/sdk/docs/install),
 [Terraform](https://developer.hashicorp.com/terraform/install), a project with billing,
 and permission to create budgets on its billing account.
 
-`terraform/` creates the App Engine application and Firestore database, the bot token
-secret, the app's service account roles (instead of `Editor`), the budget alert, the
-GitHub Actions deploy identity, and a cleanup policy for old build images. It does not
-deploy the app or hold the token.
+`terraform/` creates the App Engine application and Firestore database (with the TTL policy
+that removes deleted lists), the bot token secret, the app's service account roles (instead
+of `Editor`), the budget alert, the GitHub Actions deploy identity, and a cleanup policy for
+old build images. It does not deploy the app or hold the token.
 
 ```sh
 export PROJECT_ID=your-project
@@ -144,7 +145,7 @@ gcloud app deploy app.yaml cron.yaml
 
 Manual deploys leave the previous version behind, and with `min_instances: 1` it can keep an
 instance running. List versions with `gcloud app versions list` and delete old ones with
-`gcloud app versions delete VERSION`. Deploys from GitHub Actions (step 5) do this for you.
+`gcloud app versions delete <version id>`. Deploys from GitHub Actions (step 5) do this for you.
 
 ### 4. Register the Mini App
 
@@ -168,9 +169,9 @@ for short-lived Google credentials (`terraform/deploy.tf`).
 changes) or manually. It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git
 history, deploys a version without traffic and checks that it starts. ZAP then scans that
 version, in a job without Google Cloud credentials; any finding not accepted in
-`.zap/rules.tsv` stops the release. Otherwise the run moves traffic to it and **deletes every
-other version without traffic**. A version that wasn't promoted is
-deleted too.
+`.zap/rules.tsv` stops the release. Otherwise the run moves traffic to it, deploys `cron.yaml`,
+**deletes every other version without traffic**, and creates the GitHub release for a new
+`VERSION`. A version that wasn't promoted is deleted too.
 
 Only `deploy.yml` on `master` of this repository can sign in. It acts as `github-deploy`:
 
@@ -208,9 +209,9 @@ bucket and the image repository). Push access to `master` still means access to 
   Content-Security-Policy allows its inline script and style by hash: after editing either,
   `pytest tests/test_headers.py` fails and prints the new hash for `app.yaml`.
 - **Security scans:** CodeQL findings are under the repository's **Security > Code scanning**.
-  ZAP reports are the `zap_scan` artifact of each **Deploy** and **DAST** run. Also turn on GitHub's own
-  **Secret Protection** (secret scanning and push protection) under **Settings > Advanced
-  Security**: it blocks pushes that contain known token formats, such as a bot token.
+  ZAP reports are the `zap_scan` artifact of each **Deploy** and **DAST** run. Also turn on
+  GitHub's own **Secret Protection** (secret scanning and push protection) under **Settings >
+  Advanced Security**: it blocks pushes that contain known token formats, such as a bot token.
 
 ## Costs
 
@@ -226,6 +227,8 @@ versions or heavy use do not.
   list size (see `store.py`). That is about 69 viewer-hours a day on the free quota. Writes
   are capped below the free quota (see [Abuse limits](#abuse-limits)).
 - **Build images:** a cleanup policy keeps the newest 3 (`terraform/images.tf`).
+- **Cron:** one Cloud Scheduler job; free within Scheduler's 3 free jobs per billing account,
+  else $0.10 a month.
 
 ## Local development
 
@@ -247,7 +250,7 @@ outside Telegram it only shows "Open this app from Telegram".
 
 ## API
 
-All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older than
+The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data older than
 `AUTH_MAX_AGE_SECONDS` is rejected with 401.
 
 | Call | Body | Result |
@@ -265,8 +268,9 @@ Adding to or renaming a deleted list returns 410. A deleted list is removed by a
 policy on `lists.expire_at` 15 days later.
 
 Three routes need no init data: `GET /version` (`{"version", "revision"}`: `VERSION` and the
-deployed commit, or `dev` locally), `GET /privacy` (the privacy policy) and `GET /cron/expire-lists`,
-which deletes up to 100 lists unchanged for 12 months and answers `{"deleted"}`. It is 403
+deployed commit, or `dev` locally), `GET /privacy` (the privacy policy) and
+`GET /cron/expire-lists`, which deletes up to 100 lists unchanged for 12 months and answers
+`{"deleted"}`. It is 403
 without the `X-Appengine-Cron` header, which App Engine removes from outside requests.
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
