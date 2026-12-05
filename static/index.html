@@ -102,6 +102,7 @@
   #my-lists button:disabled { visibility: hidden; }
   #lists > .primary { display: block; margin: 12px auto 0; }
   #privacy { display: block; margin: 24px auto 0; color: var(--hint); font-size: 14px; }
+  #version { margin: 4px 0 0; text-align: center; color: var(--hint); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -137,6 +138,7 @@
     <ul id="my-lists"></ul>
     <button id="add-list" class="primary" type="button">New list</button>
     <button id="privacy" type="button">Privacy policy</button>
+    <p id="version" hidden></p>
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -851,6 +853,20 @@
     document.querySelector('main').classList.add('picking');
     renderLists();
     tg.BackButton?.show();
+    showVersion();
+  }
+
+  // Once per page load; the menu just goes without it if this fails.
+  let versionShown = false;
+  async function showVersion() {
+    if (versionShown) return;
+    versionShown = true;
+    try {
+      const res = await fetch('/version');
+      if (!res.ok) throw new Error(res.status);
+      $('version').textContent = 'v' + (await res.json()).version;
+      $('version').hidden = false;
+    } catch { versionShown = false; }
   }
 
   function closeLists() {

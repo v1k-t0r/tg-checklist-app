@@ -67,6 +67,7 @@ Messages you might see:
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
+| `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
 | `terraform/` | Google Cloud setup |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
@@ -195,6 +196,10 @@ bucket and the image repository). Push access to `master` still means access to 
 - **Rotate the bot token:** `/revoke` in BotFather, then
   `gcloud secrets versions add bot-token --data-file=-` and redeploy (Actions > Deploy > Run
   workflow). The token is read at startup.
+- **Release a version:** bump `VERSION` (`MAJOR.MINOR.PATCH`: patch for fixes, minor for
+  features, major for changes that break existing lists or the API) in the commit and push.
+  The first successful deploy of a new version tags that commit `vX.Y.Z` and creates a GitHub
+  release with generated notes. Pushes without a bump still deploy, under the same version.
 - **Cron:** each deploy also deploys `cron.yaml`, after moving traffic. Check runs with
   `gcloud logging read 'resource.type="gae_app" AND httpRequest.requestUrl:"/cron/"' --limit 5`.
 - **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))
@@ -259,7 +264,8 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 Adding to or renaming a deleted list returns 410. A deleted list is removed by a Firestore TTL
 policy on `lists.expire_at` 15 days later.
 
-Two routes need no init data: `GET /privacy` (the privacy policy) and `GET /cron/expire-lists`,
+Three routes need no init data: `GET /version` (`{"version", "revision"}`: `VERSION` and the
+deployed commit, or `dev` locally), `GET /privacy` (the privacy policy) and `GET /cron/expire-lists`,
 which deletes up to 100 lists unchanged for 12 months and answers `{"deleted"}`. It is 403
 without the `X-Appengine-Cron` header, which App Engine removes from outside requests.
 

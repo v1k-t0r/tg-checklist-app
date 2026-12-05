@@ -21,6 +21,8 @@ description: Check that the latest push to master deployed to App Engine and is 
 3. **Smoke test** the live app (`host=$(gcloud app describe --format='value(defaultHostname)')`):
    - `https://$host/` returns 200 (static frontend).
    - `https://$host/lists/check` returns 401 (the app started and read the bot token).
+   - `https://$host/version` reports `VERSION` and the pushed commit as `revision`. If
+     `VERSION` changed, check the GitHub release `v<VERSION>` exists.
 4. **Logs since the deploy:**
    `gcloud logging read 'resource.type="gae_app" AND severity>=WARNING' --freshness=30m --limit 20`.
    Report any warnings or errors.

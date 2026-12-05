@@ -8,3 +8,6 @@ __pycache__/
 *.tfvars
 *.tfplan
 gha-creds-*.json
+
+# written by the deploy workflow
+REVISION

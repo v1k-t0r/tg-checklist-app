@@ -60,3 +60,12 @@ def test_privacy_page(client):
     digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
     assert f"style-src 'sha256-{digest}'" in r.headers["Content-Security-Policy"]
     assert "<script" not in r.text
+
+
+def test_version(client):
+    r = client.get("/version")
+    with open(os.path.join(ROOT, "VERSION")) as f:
+        assert r.json["version"] == f.read().strip()
+    assert set(r.json) == {"version", "revision"}
+    for name, value in SECURITY_HEADERS.items():
+        assert r.headers[name] == value

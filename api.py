@@ -40,6 +40,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
     privacy_page, privacy_csp = load_privacy(app.root_path)
+    version = load_version(app.root_path)
 
     @app.before_request
     def authenticate():
@@ -206,6 +207,10 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             abort(403, "cron only")
         return jsonify(deleted=store.expire_inactive(utcnow()))
 
+    @app.get("/version")
+    def get_version():
+        return jsonify(version)
+
     @app.get("/privacy")
     def privacy():
         return privacy_page, {"Content-Type": "text/html; charset=utf-8",
@@ -221,6 +226,23 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
                 return f.read(), page_headers(app.root_path)
 
     return app
+
+
+SEMVER = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+
+
+def load_version(root):
+    """VERSION (semver), and the commit the deploy workflow wrote to REVISION."""
+    with open(os.path.join(root, "VERSION")) as f:
+        version = f.read().strip()
+    if not SEMVER.fullmatch(version):
+        raise RuntimeError(f"VERSION is not MAJOR.MINOR.PATCH: {version!r}")
+    try:
+        with open(os.path.join(root, "REVISION")) as f:
+            revision = f.read().strip()
+    except FileNotFoundError:
+        revision = "dev"
+    return {"version": version, "revision": revision}
 
 
 def load_privacy(root):

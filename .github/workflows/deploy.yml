@@ -132,8 +132,11 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
+      # GET /version reports VERSION and this commit.
       - name: Deploy without traffic
-        run: gcloud app deploy app.yaml --quiet --no-promote --version="$VERSION"
+        run: |
+          echo "$GITHUB_SHA" > REVISION
+          gcloud app deploy app.yaml --quiet --no-promote --version="$VERSION"
 
       # A 401 from the API means the app started and read the bot token.
       - name: Check the new version
@@ -151,6 +154,7 @@ jobs:
           }
           check / 200
           check /lists/check 401
+          check /version 200
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
   # ZAP baseline scan of the new version before it gets traffic: it crawls the
@@ -184,7 +188,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       id-token: write # request the OIDC token
-      contents: read # check out cron.yaml
+      contents: write # check out cron.yaml and VERSION; create the release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -209,6 +213,19 @@ jobs:
           gcloud app versions list --service=default \
             --filter="traffic_split=0 AND NOT id=$VERSION" --format='value(id)' |
             xargs -r gcloud app versions delete --service=default --quiet
+
+      # Tags the first commit live with each VERSION; later deploys of it add nothing.
+      - name: Release VERSION
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(cat VERSION)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already released"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi
 
   # Also after a failed check or a cancelled run: an unused version still costs money.
   cleanup:

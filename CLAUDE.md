@@ -22,6 +22,8 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
   moves all traffic to it and deletes the other versions. Changes to README.md, CLAUDE.md,
   `.claude/` and `terraform/` don't deploy.
 - After a push, use the `check-deploy` skill to confirm it.
+- `VERSION` is the semver; the first deploy of a new one tags `vX.Y.Z` and makes a GitHub
+  release. Bump it only when asked (patch: fixes, minor: features, major: breaking).
 
 ## Rules
 
