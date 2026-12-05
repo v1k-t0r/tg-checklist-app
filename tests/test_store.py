@@ -10,7 +10,7 @@ from google.cloud import firestore
 
 import store as store_module
 from api import create_app
-from store import FirestoreStore, Gone, ListFull, NotFound
+from store import DELETED_TTL, FirestoreStore, Gone, ListFull, NotFound
 from test_app import TOKEN, sign, test_crud  # noqa: F401 (runs it against Firestore too)
 
 pytestmark = pytest.mark.skipif(
@@ -155,10 +155,13 @@ def test_delete_list(store):
         store.add_item(new_item(item_id=item_id))
     store.add_item(new_item(list_id="other", item_id="z"))
     bob = BY | {"updated_by": 7, "updated_by_name": "Bob"}
+    before = datetime.now(UTC)
     store.delete_list("L", bob)
     assert store.list_items("L") == []
-    assert meta(store) == {"id": "L", "name": "Trip", "deleted": True, "version": 4,
-                           "item_count": 0} | bob
+    got = meta(store)
+    assert before + DELETED_TTL <= got.pop("expire_at") <= datetime.now(UTC) + DELETED_TTL
+    assert got == {"id": "L", "name": "Trip", "deleted": True, "version": 4,
+                   "item_count": 0} | bob
     store.delete_list("L", BY)  # no-op
     assert meta(store)["version"] == 4
     for call in (lambda: store.add_item(new_item()), lambda: store.rename_list("L", "x", BY)):

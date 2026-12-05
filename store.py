@@ -1,7 +1,8 @@
 """Firestore storage.
 
 lists/{id}: id, name (absent until renamed), version, item_count, deleted (set once
-            the list is deleted, with no items left), order (all item ids, in the
+            the list is deleted, with no items left), expire_at (set with deleted;
+            a Firestore TTL policy then removes the list), order (all item ids, in the
             list's order; see _full_order), and the last change:
             updated_by, updated_by_name, updated_at
 items/{id}: id, list_id, text, done, header (true for section headers, which
@@ -15,11 +16,14 @@ an unchanged poll costs one document read instead of one per item.
 """
 
 import threading
+from datetime import UTC, datetime, timedelta
 
 from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 MAX_ITEMS = 200
+# A deleted list is kept this long, so its link says it was deleted, then removed.
+DELETED_TTL = timedelta(days=15)
 
 
 def sort_items(items, order=()):
@@ -143,6 +147,7 @@ class FirestoreStore:
                 "id": list_id,
                 **({"name": lst["name"]} if "name" in lst else {}),
                 "deleted": True,
+                "expire_at": datetime.now(UTC) + DELETED_TTL,
                 "version": lst["version"] + 1,
                 "item_count": 0,
                 **_change(change),

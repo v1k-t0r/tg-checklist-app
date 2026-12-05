@@ -38,6 +38,18 @@ resource "google_firestore_database" "default" {
   }
 }
 
+# Deleted lists get expire_at (store.py DELETED_TTL); Firestore removes them
+# after it, usually within a day.
+resource "google_firestore_field" "list_expiry" {
+  database   = google_firestore_database.default.name
+  collection = "lists"
+  field      = "expire_at"
+
+  ttl_config {}
+  # A TTL field needs no index; skip the default single-field ones.
+  index_config {}
+}
+
 # --- App Engine ---
 
 # An App Engine application can never be deleted or moved. The app itself is

@@ -26,6 +26,7 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   focus the handle and press the up or down arrow (a section moves past the next section). New items go to the end.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
   then only says who deleted it and offers to start a new list. This can't be undone.
+  After 15 days the list is removed from the database, and the link starts a new, empty list.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
   A name can be changed but not removed. Until a list has one, the title is a name field
   that says **Name this list to enable sharing**.
@@ -246,7 +247,8 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 | `DELETE /items/:id` | | 204 |
 | `DELETE /lists/:id` | | 204; deletes all items and marks the list deleted |
 
-Adding to or renaming a deleted list returns 410.
+Adding to or renaming a deleted list returns 410. A deleted list is removed by a Firestore TTL
+policy on `lists.expire_at` 15 days later.
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
 access control. Limits: 200 items per list, 500 characters per item, 100 per list name.
