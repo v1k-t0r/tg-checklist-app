@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import os
 import re
 import secrets
@@ -37,6 +39,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
     limiter = limiter or Limiter()
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
+    privacy_page, privacy_csp = load_privacy(app.root_path)
 
     @app.before_request
     def authenticate():
@@ -195,6 +198,20 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
     def warmup():
         return ""
 
+    @app.get("/cron/expire-lists")
+    def expire_lists():
+        # App Engine removes X-Appengine-* headers from outside requests, so only
+        # its cron (cron.yaml) can send this one.
+        if request.headers.get("X-Appengine-Cron") != "true":
+            abort(403, "cron only")
+        return jsonify(deleted=store.expire_inactive(utcnow()))
+
+    @app.get("/privacy")
+    def privacy():
+        return privacy_page, {"Content-Type": "text/html; charset=utf-8",
+                              "Content-Security-Policy": privacy_csp,
+                              "Cache-Control": "public, max-age=3600"}
+
     if not os.environ.get("GAE_ENV"):
         # In production app.yaml's static handler serves this. Same headers, so
         # that a page change the CSP blocks shows up locally too.
@@ -204,6 +221,15 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
                 return f.read(), page_headers(app.root_path)
 
     return app
+
+
+def load_privacy(root):
+    """The privacy policy page, and a CSP allowing only its inline <style>."""
+    with open(os.path.join(root, "static", "privacy.html"), encoding="utf-8") as f:
+        page = f.read()
+    style = re.search(r"<style>(.*?)</style>", page, re.S).group(1)
+    digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
+    return page, f"default-src 'none'; style-src 'sha256-{digest}'; frame-ancestors 'none'"
 
 
 def page_headers(root):

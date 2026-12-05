@@ -56,6 +56,7 @@ resource "google_project_iam_member" "deploy" {
     "roles/appengine.deployer",       # create versions, delete ones without traffic
     "roles/appengine.serviceAdmin",   # move traffic to the new version
     "roles/cloudbuild.builds.editor", # start the build
+    "roles/cloudscheduler.admin",     # deploy cron.yaml (App Engine cron runs on Cloud Scheduler)
   ])
 
   project = var.project_id

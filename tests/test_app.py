@@ -2,10 +2,12 @@ import hashlib
 import hmac
 import json
 import time
+from unittest.mock import patch
 from urllib.parse import urlencode
 
 import pytest
 
+import api
 import store as store_module
 from api import create_app
 from auth import AuthError, validate_init_data
@@ -95,6 +97,13 @@ class MemoryStore:
         self.deleted.add(list_id)
         self.orders.pop(list_id, None)
         self._bump(list_id, change)
+
+    def expire_inactive(self, now, limit=100):
+        old = [i for i, by in self.changes.items() if i not in self.deleted
+               and by["updated_at"] < now - store_module.INACTIVE_AFTER][:limit]
+        for list_id in old:
+            self.delete_list(list_id, {"updated_by": 0, "updated_by_name": "", "updated_at": now})
+        return len(old)
 
     def delete_items(self, list_id, ids, change):
         gone = [i for i in ids if self.items.get(i, {}).get("list_id") == list_id]
@@ -212,6 +221,20 @@ def test_crud(client, auth):
     assert (got["name"], [i["text"] for i in got["items"]]) == ("Weekend trip", ["eggs"])
     assert client.patch(url, json={"name": " "}, headers=auth).status_code == 400
     assert client.get(url, headers=auth).json["name"] == "Weekend trip"
+
+
+def test_expire_lists(client, auth):
+    url = f"/lists/{LIST}"
+    client.post(url + "/items", json={"text": "a"}, headers=auth)
+    assert client.get("/cron/expire-lists").status_code == 403
+    cron = {"X-Appengine-Cron": "true"}
+    assert client.get("/cron/expire-lists", headers=cron).json == {"deleted": 0}
+    year_on = api.utcnow() + store_module.INACTIVE_AFTER
+    with patch.object(api, "utcnow", return_value=year_on):
+        assert client.get("/cron/expire-lists", headers=cron).json == {"deleted": 1}
+        assert client.get("/cron/expire-lists", headers=cron).json == {"deleted": 0}
+    got = client.get(url, headers=auth).json
+    assert (got["deleted"], got["items"], got["updated_by_name"]) == (True, [], "")
 
 
 def test_delete_list(client, auth):

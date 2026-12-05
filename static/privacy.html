@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checklist privacy policy</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 16px; font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 8px 0 4px; }
+  h2 { font-size: 18px; margin: 24px 0 4px; }
+  p, li { overflow-wrap: anywhere; }
+  .date { color: GrayText; margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Checklist privacy policy</h1>
+<p class="date">Effective 5 December 2026</p>
+
+<p>This policy covers the Checklist Mini App opened through the Telegram bot @V1KListBot. The
+developer of the bot (GitHub: v1k-t0r) runs it and is responsible for the data described here.</p>
+
+<h2>What is stored</h2>
+<ul>
+  <li><strong>Your lists:</strong> each list's name, items, sections, order and checked state.</li>
+  <li><strong>Who changed what:</strong> with each item and list, the Telegram user id and the
+    @username (or first name, if you have no username) of whoever changed it last, and when.</li>
+  <li><strong>Your list of lists:</strong> the ids and names of lists you've opened, kept in
+    Telegram's cloud storage for this app (so it's the same on all your devices), not on our
+    servers. Which sections you collapsed is kept on your device only.</li>
+  <li><strong>Server logs:</strong> Google App Engine logs each request, including your IP address
+    and the list's id, and keeps the logs for 30 days.</li>
+</ul>
+<p>The app gets your Telegram id and name from Telegram when you open it. It doesn't see your
+phone number or contacts, and doesn't use cookies, analytics or ads.</p>
+
+<h2>Who can see it</h2>
+<p>Anyone with a list's link can see the list, and the name of whoever last changed each item and
+the list. Don't share the link with people who shouldn't see that. Your data isn't sold or shared
+with anyone else. It is stored with Google Cloud (Firestore and App Engine, in the EU), which
+processes it on our behalf.</p>
+
+<h2>Why</h2>
+<p>All of this is needed to provide the shared checklist you asked for, and the logs to keep it
+secure and working. Nothing is used for any other purpose.</p>
+
+<h2>How long it's kept</h2>
+<ul>
+  <li>A list and its items are kept until someone deletes the list, or until nobody has changed it
+    for 12 months, when it is deleted automatically.</li>
+  <li>After a list is deleted, a record that it was deleted (its name, and who deleted it and when)
+    is kept for 15 days, so its link can say so, and then removed.</li>
+  <li>Deleting a single item or section removes it right away.</li>
+  <li>Your list of lists stays in Telegram until you remove lists from it in the app's menu.</li>
+</ul>
+
+<h2>Your rights</h2>
+<p>You can delete your lists and items in the app at any time. You can also ask for a copy of
+your data, or to have it corrected or deleted, and you can complain to your data protection
+authority. For requests or questions, open an issue at
+<a href="https://github.com/v1k-t0r/tg-checklist-app/issues">github.com/v1k-t0r/tg-checklist-app/issues</a>.
+Issues are public, so don't put personal details in it.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be at this address with a new date.</p>
+</main>
+</body>
+</html>

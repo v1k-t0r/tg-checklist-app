@@ -101,6 +101,7 @@
   #my-lists .open.untitled { color: var(--hint); }
   #my-lists button:disabled { visibility: hidden; }
   #lists > .primary { display: block; margin: 12px auto 0; }
+  #privacy { display: block; margin: 24px auto 0; color: var(--hint); font-size: 14px; }
 </style>
 </head>
 <body>
@@ -135,6 +136,7 @@
     <h2>My lists</h2>
     <ul id="my-lists"></ul>
     <button id="add-list" class="primary" type="button">New list</button>
+    <button id="privacy" type="button">Privacy policy</button>
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -907,6 +909,7 @@
     $('add-section').onclick = () => startEdit('new');
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
+    $('privacy').onclick = () => tg.openLink(location.origin + '/privacy');
     tg.BackButton?.onClick(closeLists);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLists(); });
     $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };

@@ -24,6 +24,8 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 MAX_ITEMS = 200
 # A deleted list is kept this long, so its link says it was deleted, then removed.
 DELETED_TTL = timedelta(days=15)
+# A list nobody has changed for this long is deleted (expire_inactive).
+INACTIVE_AFTER = timedelta(days=365)
 
 
 def sort_items(items, order=()):
@@ -154,6 +156,19 @@ class FirestoreStore:
             })
 
         self._run(txn)
+
+    def expire_inactive(self, now, limit=100):
+        """Delete up to limit lists unchanged since INACTIVE_AFTER before now, with
+        nobody named as deleting them. Returns how many it deleted."""
+        old = (self.db.collection("lists")
+               .where(filter=FieldFilter("updated_at", "<", now - INACTIVE_AFTER))
+               .limit(limit).stream())
+        n = 0
+        for doc in old:
+            if not doc.to_dict().get("deleted"):
+                self.delete_list(doc.id, {"updated_by": 0, "updated_by_name": "", "updated_at": now})
+                n += 1
+        return n
 
     def patch_item(self, item_id, changes):
         ref = self._item(item_id)

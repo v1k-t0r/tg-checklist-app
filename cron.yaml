@@ -1,0 +1,6 @@
+# GitHub Actions deploys it after moving traffic to the new version.
+cron:
+  - description: Delete lists nobody has changed for 12 months
+    url: /cron/expire-lists
+    schedule: every day 04:00
+    timezone: Etc/UTC

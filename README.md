@@ -28,6 +28,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   then only says who deleted it and offers to start a new list. This can't be undone.
   After 15 days the list is removed from the database, and the link starts a new, empty list.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
+- **Unused lists:** a list nobody has changed for 12 months is deleted, as if someone had
+  deleted it, but without a name.
+- **Privacy policy:** at `/privacy`, linked at the bottom of the **☰** menu.
   A name can be changed but not removed. Until a list has one, the title is a name field
   that says **Name this list to enable sharing**.
 - **Share the list:** tap **Share** and pick a chat (a list needs a name first); the message
@@ -57,11 +60,13 @@ Messages you might see:
 | Path | Contents |
 | --- | --- |
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
+| `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `auth.py` | Validation of Telegram's signed init data |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
+| `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `terraform/` | Google Cloud setup |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
@@ -133,7 +138,7 @@ database holds the data. To remove everything, delete the project.
 ### 3. Deploy by hand once
 
 ```sh
-gcloud app deploy
+gcloud app deploy app.yaml cron.yaml
 ```
 
 Manual deploys leave the previous version behind, and with `min_instances: 1` it can keep an
@@ -145,6 +150,7 @@ instance running. List versions with `gcloud app versions list` and delete old o
 1. Send `/newapp` to BotFather, choose the bot, and fill in the title, description and a
    640x360 photo. Set the **Web App URL** to the output of `terraform output -raw app_url`,
    and choose a **short name**.
+   Set the bot's privacy policy URL to `<app_url>/privacy` in BotFather's settings for the bot.
 2. Set `BOT` (username without `@`) and `APP` (short name) at the top of the script in
    `static/index.html`, then deploy again.
 
@@ -172,6 +178,7 @@ Only `deploy.yml` on `master` of this repository can sign in. It acts as `github
 | `appengine.deployer` | project | Create versions; delete versions without traffic |
 | `appengine.serviceAdmin` | project | Move traffic; change or delete versions and services |
 | `cloudbuild.builds.editor` | project | Start, view and cancel builds |
+| `cloudscheduler.admin` | project | Deploy `cron.yaml` (App Engine cron jobs are Cloud Scheduler jobs) |
 | `storage.objectAdmin` | staging bucket | Upload the source; not the Terraform state bucket |
 | `iam.serviceAccountUser` | the app's service account | Deploy code that runs as that account |
 
@@ -188,6 +195,8 @@ bucket and the image repository). Push access to `master` still means access to 
 - **Rotate the bot token:** `/revoke` in BotFather, then
   `gcloud secrets versions add bot-token --data-file=-` and redeploy (Actions > Deploy > Run
   workflow). The token is read at startup.
+- **Cron:** each deploy also deploys `cron.yaml`, after moving traffic. Check runs with
+  `gcloud logging read 'resource.type="gae_app" AND httpRequest.requestUrl:"/cron/"' --limit 5`.
 - **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))
   and push.
 - **Security headers:** the page's are in `app.yaml`, the API's in `api.py`. The page's
@@ -249,6 +258,10 @@ All calls need `Authorization: tma <Telegram.WebApp.initData>`. Init data older 
 
 Adding to or renaming a deleted list returns 410. A deleted list is removed by a Firestore TTL
 policy on `lists.expire_at` 15 days later.
+
+Two routes need no init data: `GET /privacy` (the privacy policy) and `GET /cron/expire-lists`,
+which deletes up to 100 lists unchanged for 12 months and answers `{"deleted"}`. It is 403
+without the `X-Appengine-Cron` header, which App Engine removes from outside requests.
 
 Anyone with a list's link can read and edit it: the random 128-bit list id is the
 access control. Limits: 200 items per list, 500 characters per item, 100 per list name.

@@ -10,7 +10,7 @@ from google.cloud import firestore
 
 import store as store_module
 from api import create_app
-from store import DELETED_TTL, FirestoreStore, Gone, ListFull, NotFound
+from store import DELETED_TTL, INACTIVE_AFTER, FirestoreStore, Gone, ListFull, NotFound
 from test_app import TOKEN, sign, test_crud  # noqa: F401 (runs it against Firestore too)
 
 pytestmark = pytest.mark.skipif(
@@ -168,6 +168,22 @@ def test_delete_list(store):
         with pytest.raises(Gone):
             call()
     assert len(store.list_items("other")) == 1
+
+
+def test_expire_inactive(store):
+    store.rename_list("L", "Old", BY)
+    store.add_item(new_item(item_id="a"))
+    store.add_item(new_item(list_id="new", item_id="b") | {"updated_at": NOW + timedelta(days=30)})
+    store.rename_list("gone", "x", BY)
+    store.delete_list("gone", BY)
+    later = NOW + INACTIVE_AFTER + timedelta(days=1)
+    assert store.expire_inactive(later) == 1  # not "new", nor the already deleted "gone"
+    assert store.list_items("L") == []
+    got = meta(store)
+    keys = ("deleted", "updated_by", "updated_by_name", "updated_at")
+    assert [got[k] for k in keys] == [True, 0, "", later]
+    assert len(store.list_items("new")) == 1
+    assert store.expire_inactive(later) == 0
 
 
 def test_missing_item(store):

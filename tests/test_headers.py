@@ -51,3 +51,12 @@ def test_app_headers(client, auth, path):
     r = client.get(path, headers=auth)
     for name, value in SECURITY_HEADERS.items():
         assert r.headers[name] == value
+
+
+def test_privacy_page(client):
+    r = client.get("/privacy")
+    assert r.status_code == 200 and "privacy policy" in r.text
+    style = re.search(r"<style>(.*?)</style>", r.text, re.S).group(1)
+    digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
+    assert f"style-src 'sha256-{digest}'" in r.headers["Content-Security-Policy"]
+    assert "<script" not in r.text
