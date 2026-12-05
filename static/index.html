@@ -90,11 +90,24 @@
   #gone { text-align: center; margin: 32px 0; }
   #gone p { color: var(--hint); }
   #status { color: var(--danger); }
+  /* My lists: the menu button, and the view that replaces the list while it's open */
+  #menu { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 36px;
+          margin-left: -6px; color: var(--accent); }
+  main.picking > :not(#lists) { display: none !important; }
+  #lists h2 { margin: 4px 0 12px; font-size: 22px; }
+  #my-lists .open { flex: 1; width: auto; padding: 12px 14px; text-align: left; color: var(--text); font-size: 16px;
+                    overflow-wrap: anywhere; }
+  #my-lists .open[aria-current] { color: var(--accent); font-weight: 600; }
+  #my-lists .open.untitled { color: var(--hint); }
+  #my-lists button:disabled { visibility: hidden; }
+  #lists > .primary { display: block; margin: 12px auto 0; }
 </style>
 </head>
 <body>
 <main>
   <header>
+    <button id="menu" type="button" aria-label="My lists"><svg width="20" height="20" viewBox="0 0 20 20" fill="none"
+      stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
     <h1 id="title"><button id="rename" type="button" aria-label="Rename list"><span id="name">Checklist</span><span class="pencil" aria-hidden="true">✎</span></button></h1>
     <form id="rename-form" hidden>
       <input id="name-input" maxlength="100" placeholder="Name this list to enable sharing" aria-label="List name" autocomplete="off" enterkeyhint="done">
@@ -118,6 +131,11 @@
     <p id="gone-text">This list was deleted.</p>
     <button id="new-list" class="primary" type="button">Start a new list</button>
   </section>
+  <section id="lists" hidden>
+    <h2>My lists</h2>
+    <ul id="my-lists"></ul>
+    <button id="add-list" class="primary" type="button">New list</button>
+  </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -140,6 +158,7 @@
   let drag = null;   // the item being dragged; polls wait until it's dropped
   let editing = null; // id of the section being named, or 'new'; polls wait for it too
   let collapsed = new Set(); // ids of sections collapsed on this device (see loadCollapsed)
+  let recents = [];          // the user's lists, newest first (see loadRecents)
 
   function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -149,11 +168,11 @@
     const param = tg.initDataUnsafe.start_param;
     if (param) return /^[0-9a-f]{32}$/.test(param) ? param : null;
     askName = true;
-    // A new list gets its id here and is stored when its first item is added.
-    // sessionStorage keeps it across "Reload page".
+    // Without a link: the list open before "Reload page" (sessionStorage), else the
+    // last list opened, else a new one, stored when its first item is added.
     let id;
     try { id = sessionStorage.getItem('listId'); } catch {}
-    id ||= newId();
+    id ||= recents[0]?.id || newId();
     try { sessionStorage.setItem('listId', id); } catch {}
     return id;
   }
@@ -164,7 +183,7 @@
     stopped = true;
     clearTimeout(timer);
     showStatus(msg);
-    $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = true;
+    $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = $('menu').hidden = true;
     $('title').hidden = false;
     $('rename').disabled = true;
     $('empty').hidden = $('actions').hidden = $('gone').hidden = true;
@@ -722,6 +741,7 @@
           deleted = data.deleted;
           deletedBy = data.updated_by !== tg.initDataUnsafe.user?.id ? data.updated_by_name : '';
           render();
+          remember();
           // A reload keeps the list, which may have a name by now.
           if (askName) { askName = false; if (!name && !deleted) startRename(); }
         }
@@ -754,9 +774,11 @@
     });
   }
 
-  // A fresh, unsaved list, as when the app is opened without a link.
-  function newList() {
-    listId = newId();
+  // Switches to another list; a new id is a fresh, unsaved list.
+  function openList(id) {
+    closeLists();
+    if (id === listId) return;
+    listId = id;
     try { sessionStorage.setItem('listId', listId); } catch {}
     loadCollapsed();
     epoch++;
@@ -764,10 +786,100 @@
     items = [];
     name = '';
     deleted = false;
+    deletedBy = '';
     askName = false;
     render();
-    startRename();
     poll();
+  }
+
+  function newList() {
+    openList(newId());
+    startRename();
+  }
+
+  // My lists: the lists this user opened, newest first, with their names as last
+  // seen. They're kept in Telegram's CloudStorage (per user, on all their devices),
+  // so a list nobody was sent a link to can still be found.
+  const RECENTS = 'lists', MAX_RECENTS = 20;
+  const cloud = tg?.isVersionAtLeast?.('6.9') ? tg.CloudStorage : null;
+
+  function loadRecents() {
+    return new Promise(resolve => {
+      const done = value => {
+        let list = [];
+        try { list = JSON.parse(value || '[]'); } catch {}
+        resolve(Array.isArray(list) ? list.filter(e => /^[0-9a-f]{32}$/.test(e?.id) && typeof e.name === 'string') : []);
+      };
+      if (!cloud) {
+        let value = null;
+        try { value = localStorage.getItem(RECENTS); } catch {}
+        return done(value);
+      }
+      setTimeout(done, 2000); // don't wait for ever on a slow client
+      try { cloud.getItem(RECENTS, (err, value) => done(err ? null : value)); } catch { done(); }
+    });
+  }
+
+  function saveRecents() {
+    const value = JSON.stringify(recents);
+    try { cloud ? cloud.setItem(RECENTS, value) : localStorage.setItem(RECENTS, value); } catch {}
+  }
+
+  // After each load: the open list goes first, deleted lists go.
+  function remember() {
+    if (deleted) return forget(listId);
+    if (!version) return; // not stored yet
+    const entry = { id: listId, name: name.slice(0, 60) };
+    if (recents[0]?.id === entry.id && recents[0].name === entry.name) return;
+    recents = [entry, ...recents.filter(e => e.id !== listId)].slice(0, MAX_RECENTS);
+    saveRecents();
+  }
+
+  function forget(id) {
+    if (!recents.some(e => e.id === id)) return;
+    recents = recents.filter(e => e.id !== id);
+    saveRecents();
+  }
+
+  function showLists() {
+    if (drag) return;
+    if (renaming) $('name-input').blur();
+    if (editing) endEdit(true);
+    $('lists').hidden = false;
+    document.querySelector('main').classList.add('picking');
+    renderLists();
+    tg.BackButton?.show();
+  }
+
+  function closeLists() {
+    if ($('lists').hidden) return;
+    $('lists').hidden = true;
+    document.querySelector('main').classList.remove('picking');
+    tg.BackButton?.hide();
+  }
+
+  function renderLists() {
+    // The open list is always there, even before it's stored.
+    const shown = recents.some(e => e.id === listId) ? recents : [{ id: listId, name }, ...recents];
+    $('my-lists').replaceChildren(...shown.map(e => {
+      const li = document.createElement('li');
+      const current = e.id === listId;
+      const label = current ? name : e.name;
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'open' + (label ? '' : ' untitled');
+      open.textContent = label || 'Untitled list';
+      if (current) open.setAttribute('aria-current', 'true');
+      open.onclick = () => openList(e.id);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = '×';
+      del.disabled = current;
+      del.setAttribute('aria-label', `Remove ${label || 'untitled list'} from my lists`);
+      del.onclick = () => { forget(e.id); renderLists(); };
+      li.append(open, del);
+      return li;
+    }));
   }
 
   function share() {
@@ -781,10 +893,11 @@
                         '&text=' + encodeURIComponent(text));
   }
 
-  function start() {
+  async function start() {
     if (!tg?.initData) return fatal('Open this app from Telegram.');
     tg.ready();
     tg.expand();
+    recents = await loadRecents();
     listId = resolveListId();
     loadCollapsed();
     if (!listId) return fatal('This checklist link is not valid.');
@@ -792,7 +905,10 @@
     $('rename').onclick = startRename;
     $('delete').onclick = deleteList;
     $('add-section').onclick = () => startEdit('new');
-    $('new-list').onclick = newList;
+    $('new-list').onclick = $('add-list').onclick = newList;
+    $('menu').onclick = showLists;
+    tg.BackButton?.onClick(closeLists);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLists(); });
     $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };
     // Tapping the field of an unnamed list starts editing too.
     $('name-input').onfocus = () => { renaming = true; };

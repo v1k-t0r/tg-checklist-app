@@ -7,8 +7,12 @@ standard, Firestore storage, and a single static `index.html`.
 
 Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 
-- **Start a list:** opening the app without a list link starts a new, empty list and asks
-  for its name. It's saved when you name it or add the first item.
+- **Start a list:** the first time you open the app without a list link it starts a new,
+  empty list and asks for its name. It's saved when you name it or add the first item.
+- **My lists:** opening the app without a link reopens your last list. Tap **☰** to see the
+  lists you've opened (up to 20, newest first): tap one to switch to it, **×** to remove it
+  from the menu (the list itself stays), or **New list**. The menu is kept in Telegram's
+  CloudStorage, so it's the same on all your devices; deleted lists drop out of it.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
