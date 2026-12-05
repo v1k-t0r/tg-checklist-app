@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 from auth import AuthError, validate_init_data
 from limits import Limited, Limiter
-from store import MAX_ITEMS, Gone, ListFull, NotFound
+from store import MAX_ITEMS, Exists, Gone, ListFull, NotFound
 
 MAX_TEXT = 500
 MAX_NAME = 100
@@ -75,6 +75,10 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         resp = jsonify(error=e.message)
         resp.headers["Retry-After"] = str(e.retry_after)
         return resp, 429
+
+    @app.errorhandler(Exists)
+    def exists(_):
+        return jsonify(error="list already exists"), 409
 
     @app.errorhandler(Gone)
     def gone(_):
@@ -160,7 +164,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             abort(400, "header must be a boolean")
         now = utcnow()
         item = {
-            "id": f"{int(now.timestamp() * 1000):012x}{secrets.token_hex(8)}",
+            "id": new_item_id(now),
             "list_id": list_id,
             "text": clean_text(body.get("text")),
             "done": False,
@@ -170,6 +174,26 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         if store.add_item(item):
             limiter.list_created(g.user_id)
         return jsonify(to_json(item)), 201
+
+    @app.post("/lists/<list_id>/copy")
+    def copy_list(list_id):
+        """Copies the list to the new list "to", named "<name> (copy)", with all its
+        items unchecked."""
+        check_id(LIST_ID, list_id)
+        to = json_body().get("to")
+        if not (isinstance(to, str) and LIST_ID.fullmatch(to)) or to == list_id:
+            abort(400, "to must be a new list id")
+        info = store.list_info(list_id)
+        if not info["version"]:
+            abort(404, "not found")
+        if not limiter.may_create_list(g.user_id):
+            raise limiter.new_list_refused()
+        limiter.reserve_writes(info["item_count"] + 1)
+        now = utcnow()
+        name = copy_name(info["name"])
+        store.copy_list(list_id, to, name, change(now), lambda: new_item_id(now))
+        limiter.list_created(g.user_id)
+        return jsonify(id=to, name=name), 201
 
     @app.patch("/items/<item_id>")
     def patch_item(item_id):
@@ -276,6 +300,18 @@ def change(now=None):
     """Who changed an item or a list, and when."""
     return {"updated_by": g.user_id, "updated_by_name": g.user_name,
             "updated_at": now or utcnow()}
+
+
+def new_item_id(now):
+    """Time-prefixed, so items from before lists kept an order sort by age."""
+    return f"{int(now.timestamp() * 1000):012x}{secrets.token_hex(8)}"
+
+
+def copy_name(name):
+    if not name:
+        return ""
+    suffix = " (copy)"
+    return name[:MAX_NAME - len(suffix)].rstrip() + suffix
 
 
 def utcnow():

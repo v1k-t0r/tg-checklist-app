@@ -11,6 +11,7 @@ import api
 import store as store_module
 from api import create_app
 from auth import AuthError, validate_init_data
+from limits import Limiter
 
 TOKEN = "123456:test-token"
 LIST = "ab" * 16
@@ -37,7 +38,26 @@ class MemoryStore:
         by = self.changes.get(list_id, {})
         return {"version": self.list_version(list_id), "name": self.names.get(list_id, ""),
                 "deleted": list_id in self.deleted, "order": self.orders.get(list_id, []),
+                "item_count": len(self.list_items(list_id)),
                 "updated_by": by.get("updated_by"), "updated_by_name": by.get("updated_by_name", "")}
+
+    def copy_list(self, list_id, to_id, name, change, new_id):
+        if list_id not in self.versions:
+            raise store_module.NotFound
+        if list_id in self.deleted:
+            raise store_module.Gone
+        if to_id in self.versions:
+            raise store_module.Exists
+        copies = [{"id": new_id(), "list_id": to_id, "text": i["text"], "done": False}
+                  | ({"header": True} if i.get("header") else {}) | change
+                  for i in self.list_items(list_id, self.orders.get(list_id, []))]
+        for item in copies:
+            self.items[item["id"]] = item
+        self.orders[to_id] = [i["id"] for i in copies]
+        if name:
+            self.names[to_id] = name
+        self._bump(to_id, change)
+        return len(copies)
 
     def rename_list(self, list_id, name, change):
         if list_id in self.deleted:
@@ -221,6 +241,47 @@ def test_crud(client, auth):
     assert (got["name"], [i["text"] for i in got["items"]]) == ("Weekend trip", ["eggs"])
     assert client.patch(url, json={"name": " "}, headers=auth).status_code == 400
     assert client.get(url, headers=auth).json["name"] == "Weekend trip"
+
+
+def test_copy_list(client, auth):
+    url, to = f"/lists/{LIST}", "/lists/" + "cd" * 16
+    assert client.post(url + "/copy", json={"to": "cd" * 16}, headers=auth).status_code == 404
+    client.patch(url, json={"name": "Trip"}, headers=auth)
+    client.post(url + "/items", json={"text": "Food", "header": True}, headers=auth)
+    milk = client.post(url + "/items", json={"text": "milk"}, headers=auth).json
+    client.post(url + "/items", json={"text": "eggs"}, headers=auth)
+    client.patch(f"/items/{milk['id']}", json={"done": True}, headers=auth)
+    for body in ({}, {"to": "x"}, {"to": LIST}):
+        assert client.post(url + "/copy", json=body, headers=auth).status_code == 400
+
+    r = client.post(url + "/copy", json={"to": "cd" * 16}, headers=auth)
+    assert (r.status_code, r.json) == (201, {"id": "cd" * 16, "name": "Trip (copy)"})
+    got = client.get(to, headers=auth).json
+    assert got["name"] == "Trip (copy)"
+    assert [(i["text"], i["done"], i.get("header", False)) for i in got["items"]] == [
+        ("Food", False, True), ("milk", False, False), ("eggs", False, False)]
+    orig = client.get(url, headers=auth).json["items"]
+    assert not {i["id"] for i in orig} & {i["id"] for i in got["items"]}
+    assert orig[1]["done"]  # the original keeps its ticks
+    r = client.post(url + "/copy", json={"to": "cd" * 16}, headers=auth)
+    assert (r.status_code, r.json["error"]) == (409, "list already exists")
+
+    client.delete(url, headers=auth)
+    assert client.post(url + "/copy", json={"to": "ef" * 16}, headers=auth).status_code == 410
+
+
+def test_copy_name():
+    assert api.copy_name("") == ""
+    assert api.copy_name("Trip") == "Trip (copy)"
+    assert api.copy_name("x" * 100) == "x" * 93 + " (copy)"
+
+
+def test_copy_counts_as_new_list(auth):
+    app = create_app(MemoryStore(), TOKEN, limiter=Limiter(new_lists_per_day=1))
+    client = app.test_client()
+    client.post(f"/lists/{LIST}/items", json={"text": "a"}, headers=auth)
+    r = client.post(f"/lists/{LIST}/copy", json={"to": "cd" * 16}, headers=auth)
+    assert r.status_code == 429
 
 
 def test_expire_lists(client, auth):

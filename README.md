@@ -26,6 +26,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
   focus the handle and press the up or down arrow (a section moves past the next section).
   New items go to the end.
+- **Duplicate the list:** tap **Duplicate list** to start a new list, "<name> (copy)", with
+  the same items and sections, all unchecked, and switch to it. Rename it with its title. The
+  copy counts as a new list toward the daily limit.
 - **Delete the list:** tap **Delete list** and confirm. It's deleted for everyone: the link
   then only says who deleted it and offers to start a new list. This can't be undone.
   After 15 days the list is removed from the database, and the link starts a new, empty list.
@@ -258,6 +261,7 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `GET /lists/:id[?since=version]` | | list with its name, last change and items in order, or 204 if unchanged |
 | `PATCH /lists/:id` | `{"name"}` | the list's id and name (1-100 characters); creates the list if needed |
 | `POST /lists/:id/items` | `{"text", "header"?}` | 201 and the item (a section header if `header` is true); creates the list if needed |
+| `POST /lists/:id/copy` | `{"to"}` | 201 and the new list's id and name; copies the list to the new id `to`, items unchecked (409 if `to` exists) |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `POST /lists/:id/move` | `{"ids", "before"}` | 204; moves those items, in that order, before the item `before`, or last if `null` |
 | `POST /lists/:id/items/delete` | `{"ids"}` | 204; deletes those items (a section and its items) as one change; ids not in the list are ignored |

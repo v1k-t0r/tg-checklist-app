@@ -47,6 +47,10 @@ class Gone(Exception):
     """The list was deleted."""
 
 
+class Exists(Exception):
+    """A list with that id already exists."""
+
+
 class FirestoreStore:
     def __init__(self, client=None):
         self.db = client or firestore.Client()
@@ -71,12 +75,13 @@ class FirestoreStore:
         return doc.get("version") if doc.exists else 0
 
     def list_info(self, list_id):
-        """Version, name, order and last change; version 0 for a list that doesn't exist."""
+        """Version, name, item count, order and last change; version 0 for a list that
+        doesn't exist."""
         doc = self._list(list_id).get()
         lst = doc.to_dict() if doc.exists else {}
         return {"version": lst.get("version", 0), "name": lst.get("name", ""),
                 "deleted": lst.get("deleted", False), "order": lst.get("order", []),
-                "updated_by": lst.get("updated_by"),
+                "item_count": lst.get("item_count", 0), "updated_by": lst.get("updated_by"),
                 "updated_by_name": lst.get("updated_by_name", "")}
 
     def _items_query(self, list_id):
@@ -109,6 +114,38 @@ class FirestoreStore:
             }, merge=True)  # keep the name
             tx.create(self._item(item["id"]), item)
             return not doc.exists
+
+        return self._run(txn)
+
+    def copy_list(self, list_id, to_id, name, change, new_id):
+        """Create list to_id, named name (unnamed if empty), with copies of the list's
+        items in order, all unchecked; new_id() makes their ids. Returns how many."""
+        src_ref, dst_ref = self._list(list_id), self._list(to_id)
+        query = self._items_query(list_id)
+
+        @firestore.transactional
+        def txn(tx):
+            src = self._get(src_ref, tx)
+            if src.get("deleted"):
+                raise Gone
+            if dst_ref.get(transaction=tx).exists:
+                raise Exists
+            items = sort_items((d.to_dict() for d in query.stream(transaction=tx)),
+                               src.get("order", []))
+            copies = [{"id": new_id(), "list_id": to_id, "text": i["text"], "done": False}
+                      | ({"header": True} if i.get("header") else {}) | _change(change)
+                      for i in items]
+            for item in copies:
+                tx.create(self._item(item["id"]), item)
+            tx.create(dst_ref, {
+                "id": to_id,
+                **({"name": name} if name else {}),
+                "version": 1,
+                "item_count": len(copies),
+                "order": [i["id"] for i in copies],
+                **_change(change),
+            })
+            return len(copies)
 
         return self._run(txn)
 

@@ -10,7 +10,7 @@ from google.cloud import firestore
 
 import store as store_module
 from api import create_app
-from store import DELETED_TTL, INACTIVE_AFTER, FirestoreStore, Gone, ListFull, NotFound
+from store import DELETED_TTL, INACTIVE_AFTER, Exists, FirestoreStore, Gone, ListFull, NotFound
 from test_app import TOKEN, sign, test_crud  # noqa: F401 (runs it against Firestore too)
 
 pytestmark = pytest.mark.skipif(
@@ -62,15 +62,14 @@ def test_add_creates_list_and_round_trips(store):
 
 def test_rename(store):
     assert store.list_info("L") == {"version": 0, "name": "", "deleted": False, "order": [],
-                                    "updated_by": None, "updated_by_name": ""}
+                                    "item_count": 0, "updated_by": None, "updated_by_name": ""}
     assert store.rename_list("L", "Trip", BY) is True
     assert meta(store) == {"id": "L", "name": "Trip", "version": 1, "item_count": 0} | BY
     assert store.add_item(new_item(item_id="a")) is False
     bob = {"updated_by": 7, "updated_by_name": "Bob", "updated_at": NOW}
     assert store.rename_list("L", "Trip 2", bob) is False
     assert store.list_info("L") == {"version": 3, "name": "Trip 2", "deleted": False, "order": ["a"],
-                                    "updated_by": 7, "updated_by_name": "Bob"}
-    assert meta(store)["item_count"] == 1
+                                    "item_count": 1, "updated_by": 7, "updated_by_name": "Bob"}
 
 
 def test_order_and_isolation(store):
@@ -168,6 +167,31 @@ def test_delete_list(store):
         with pytest.raises(Gone):
             call()
     assert len(store.list_items("other")) == 1
+
+
+def test_copy_list(store):
+    with pytest.raises(NotFound):
+        store.copy_list("L", "M", "", BY, None)
+    store.rename_list("L", "Trip", BY)
+    for item_id, text in (("b", "milk"), ("a", "eggs")):
+        store.add_item(new_item(item_id=item_id, text=text))
+    store.patch_item("b", {"done": True} | BY)
+    store.add_item(new_item(item_id="h", text="Food") | {"header": True})
+    store.move_items("L", ["h"], "b", BY)
+    ids = iter(("x1", "x2", "x3"))
+    bob = BY | {"updated_by": 7, "updated_by_name": "Bob"}
+    assert store.copy_list("L", "M", "Trip (copy)", bob, lambda: next(ids)) == 3
+    got = store.list_items("M", store.list_info("M")["order"])
+    assert [(i["id"], i["text"], i["done"], i.get("header", False)) for i in got] == [
+        ("x1", "Food", False, True), ("x2", "milk", False, False), ("x3", "eggs", False, False)]
+    assert meta(store, "M") == {"id": "M", "name": "Trip (copy)", "version": 1, "item_count": 3,
+                                "order": ["x1", "x2", "x3"]} | bob
+    assert store.db.collection("items").document("b").get().get("done") is True  # kept
+    with pytest.raises(Exists):
+        store.copy_list("L", "M", "", BY, lambda: "y")
+    store.delete_list("L", BY)
+    with pytest.raises(Gone):
+        store.copy_list("L", "N", "", BY, lambda: "y")
 
 
 def test_expire_inactive(store):

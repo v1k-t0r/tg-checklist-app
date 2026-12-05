@@ -86,7 +86,8 @@
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
   #actions { display: flex; justify-content: space-between; margin-top: 8px; }
   #actions button { padding: 10px 4px; color: var(--danger); }
-  #actions #add-section { color: var(--accent); }
+  #actions #add-section, #actions #duplicate { color: var(--accent); }
+  #actions button:disabled { opacity: .5; }
   #gone { text-align: center; margin: 32px 0; }
   #gone p { color: var(--hint); }
   #status { color: var(--danger); }
@@ -127,6 +128,7 @@
   <p id="empty" hidden>Nothing here yet. Add the first item.</p>
   <div id="actions" hidden>
     <button id="add-section" type="button">Add section</button>
+    <button id="duplicate" type="button">Duplicate list</button>
     <button id="delete" type="button">Delete list</button>
   </div>
   <section id="gone" hidden>
@@ -778,6 +780,27 @@
     });
   }
 
+  // Copies the list, items unchecked, to a new list and opens it.
+  async function duplicateList() {
+    const button = $('duplicate');
+    button.disabled = true;
+    try {
+      while (pending) await new Promise(r => setTimeout(r, 100)); // copy what was saved
+      const to = newId();
+      await api('POST', `/lists/${listId}/copy`, { to });
+      openList(to);
+      toast('Copied, with all items unchecked.');
+      tg.HapticFeedback?.notificationOccurred('success');
+    } catch (e) {
+      if (!stopped) {
+        showStatus(e.status === 429 ? e.message : e.status === 410 ? 'This list was deleted.' : "Couldn't copy the list.");
+        tg.HapticFeedback?.notificationOccurred('error');
+      }
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   // Switches to another list; a new id is a fresh, unsaved list.
   function openList(id) {
     closeLists();
@@ -923,6 +946,7 @@
     $('rename').onclick = startRename;
     $('delete').onclick = deleteList;
     $('add-section').onclick = () => startEdit('new');
+    $('duplicate').onclick = duplicateList;
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
     $('privacy').onclick = () => tg.openLink(location.origin + '/privacy');
