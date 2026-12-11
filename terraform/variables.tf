@@ -69,3 +69,17 @@ variable "github_branch" {
   type        = string
   default     = "master"
 }
+
+variable "labels" {
+  description = "Cost allocation labels, also created as project tags (tags.tf). Lowercase letters, digits, - and _."
+  type        = map(string)
+  default = {
+    app         = "tg-checklist"
+    environment = "production"
+  }
+
+  validation {
+    condition     = alltrue([for k, v in var.labels : can(regex("^[a-z][a-z0-9_-]{0,62}$", k)) && can(regex("^[a-z0-9_-]{0,63}$", v))])
+    error_message = "Keys and values: lowercase letters, digits, - and _; keys start with a letter."
+  }
+}

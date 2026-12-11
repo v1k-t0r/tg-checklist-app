@@ -16,6 +16,8 @@ terraform {
 
 provider "google" {
   project = var.project_id
+  # Added to every resource that takes labels; they show in the billing export.
+  default_labels = var.labels
 }
 
 # The Budgets API rejects user credentials without a quota project.
@@ -24,4 +26,5 @@ provider "google" {
   project               = var.project_id
   billing_project       = var.project_id
   user_project_override = true
+  default_labels        = var.labels
 }

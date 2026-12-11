@@ -94,8 +94,8 @@ and permission to create budgets on its billing account.
 
 `terraform/` creates the App Engine application and Firestore database (with the TTL policy
 that removes deleted lists), the bot token secret, the app's service account roles (instead
-of `Editor`), the budget alert, the GitHub Actions deploy identity, and a cleanup policy for
-old build images. It does not deploy the app or hold the token.
+of `Editor`), the budget alert, cost allocation labels and project tags, the GitHub Actions
+deploy identity, and a cleanup policy for old build images. It does not deploy the app or hold the token.
 
 ```sh
 export PROJECT_ID=your-project
@@ -225,6 +225,10 @@ versions or heavy use do not.
 - **Budget alert:** Terraform creates a budget that emails the billing account's admins at
   50% and 100% of `budget_amount` (default 1 a month, in the account's currency). Budgets
   only send **alerts**; they do not stop spending.
+- **Cost allocation:** `labels` in `terraform.tfvars` (default `app=tg-checklist`,
+  `environment=production`) label every resource that supports labels, and are bound to the
+  project as tags (`terraform/tags.tf`), which all its resources inherit. Billing reports and
+  the billing export can group costs by them.
 - **Compute:** `max_instances: 1` caps it.
 - **Firestore:** polling every 5 s costs about 720 reads per open viewer per hour, whatever the
   list size (see `store.py`). That is about 69 viewer-hours a day on the free quota. Writes
