@@ -228,7 +228,9 @@ versions or heavy use do not.
 - **Cost allocation:** `labels` in `terraform.tfvars` (default `app=tg-checklist`,
   `environment=production`) label every resource that supports labels, and are bound to the
   project as tags (`terraform/tags.tf`), which all its resources inherit. Billing reports and
-  the billing export can group costs by them.
+  the billing export can group costs by them. Terraform does not manage the project itself,
+  so the project's own labels are set by hand and not restored if removed:
+  `gcloud alpha projects update $PROJECT_ID --update-labels=app=tg-checklist,environment=production`.
 - **Compute:** `max_instances: 1` caps it.
 - **Firestore:** polling every 5 s costs about 720 reads per open viewer per hour, whatever the
   list size (see `store.py`). That is about 69 viewer-hours a day on the free quota. Writes
