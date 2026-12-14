@@ -19,17 +19,20 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Delete an item:** tap **×**.
 - **Sections:** tap **Add section**, type its name and press Enter. A section is a header
   row at the end of the list; the items below it, up to the next section, are in it. Drag it
-  and its items come along. Tap its name to collapse or expand it, **✎** to rename it, or **×**
-  to delete it with its items (a section with items asks first). Collapsed sections are
-  remembered on each device, not shared. An item moved or added into a collapsed section opens
-  it. Sections count toward the 200-item limit.
-- **Bills:** on a phone, tap a section's scan button (the frame next to its name) and scan the
-  QR code on a fiscal receipt (Montenegro's, `mapr.tax.gov.me`). The button then shows the total
-  spent in that section. Tap the total to see its bills: tap one to open its link, **×** to
-  remove it, or **Scan another bill**. A bill already in the section isn't added twice; a
-  section holds up to 50. Bills are shared like everything else; a duplicated list starts
-  without them. Telegram scans QR codes only in its phone apps, so elsewhere sections show
-  their totals but can't scan.
+  and its items come along. Tap its name to collapse or expand it (a long name is cut short to
+  fit the buttons), **✎** next to it to rename it, or **×** to delete it with its items (a
+  section with items or bills asks first). Collapsed sections are remembered on each device,
+  not shared. An item moved or added into a collapsed section opens it. Sections count toward
+  the 200-item limit.
+- **Bills:** on a phone, tap a section's QR code button and scan the QR code on a fiscal
+  receipt (Montenegro's, `mapr.tax.gov.me`). To add an amount without a receipt, tap **+€**,
+  type it (like 12.50 or 12,50) and tap **Add**. The QR code button then shows the total spent
+  in that section. Tap the total to see what's in it: tap a scanned bill to open its link,
+  **×** to remove a bill or an amount, or **Scan another bill**. A bill already in the section
+  isn't added twice; a section holds up to 50 bills and amounts. They're shared like
+  everything else; a duplicated list starts without them. Telegram scans QR codes only in its
+  phone apps, so elsewhere sections show their totals and take amounts typed in, but can't
+  scan.
 - **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
   focus the handle and press the up or down arrow (a section moves past the next section).
   New items go to the end.
@@ -276,8 +279,8 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `POST /lists/:id/items` | `{"text", "header"?}` | 201 and the item (a section header if `header` is true); creates the list if needed |
 | `POST /lists/:id/copy` | `{"to"}` | 201 and the new list's id and name; copies the list to the new id `to`, items unchecked (409 if `to` exists) |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
-| `POST /items/:id/bills` | `{"url"}` | 201 and the section with the bill added, its `amount` (cents) read from the link's `prc`; 400 if the link isn't a bill or the item isn't a section, 409 past 50 bills |
-| `POST /items/:id/bills/delete` | `{"url"}` | the section without that bill |
+| `POST /items/:id/bills` | `{"url"}` or `{"id", "amount"}` | 201 and the section with the bill added: a scanned bill, its `amount` (cents) read from the link's `prc`, or an amount in cents typed in, with an id of 16 hex digits the client makes; 400 if the link isn't a bill or the item isn't a section, 409 past 50 bills |
+| `POST /items/:id/bills/delete` | `{"url"}` or `{"id"}` | the section without that bill |
 | `POST /lists/:id/move` | `{"ids", "before"}` | 204; moves those items, in that order, before the item `before`, or last if `null` |
 | `POST /lists/:id/items/delete` | `{"ids"}` | 204; deletes those items (a section and its items) as one change; ids not in the list are ignored |
 | `DELETE /items/:id` | | 204 |

@@ -56,13 +56,15 @@
   /* Section headers */
   li.section { min-height: 40px; background: color-mix(in srgb, var(--hint) 10%, var(--card)); }
   /* The section name collapses and expands it: the chevron points right while it's collapsed */
-  li .section-name { flex: 1; min-width: 0; width: auto; display: flex; align-items: center; gap: 8px; padding: 10px 0;
+  /* The name takes what the buttons leave, cut short with an ellipsis; the pencil follows it */
+  li .section-name { flex: 0 1 auto; min-width: 0; width: auto; display: flex; align-items: center; gap: 8px; padding: 10px 0;
                      text-align: left; color: var(--hint); font-size: 13px; font-weight: 600; letter-spacing: .03em;
                      text-transform: uppercase; overflow-wrap: anywhere; }
   li .section-name svg { flex: none; transition: transform .15s; }
   li .section-name[aria-expanded="false"] svg { transform: rotate(-90deg); }
-  li .section-name .name { min-width: 0; }
+  li .section-name .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li .edit { width: 40px; font-size: 16px; }
+  li .section-name + .edit { margin-right: auto; }
   li .section-name .count { flex: none; font-weight: normal; letter-spacing: 0; text-transform: none; }
   li .section-input { flex: 1; min-width: 0; width: auto; height: auto; margin: 6px 0; padding: 6px 10px;
                       border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px; }
@@ -71,14 +73,21 @@
   li .bills-button { width: auto; min-width: 40px; padding: 0 8px; color: var(--accent); font-size: 14px; font-weight: 600;
                      font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
   li.section.open { flex-wrap: wrap; }
-  li .bills { flex-basis: 100%; padding: 0 0 6px 36px; }
+  li .head { flex: 1 1 100%; min-width: 0; min-height: 40px; display: flex; align-items: center; }
+  li .bills { flex-basis: 100%; min-width: 0; padding: 0 0 6px 36px; }
   li .bill { display: flex; align-items: center; }
   li .bills button { width: auto; align-self: auto; }
   li .bill-link { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; padding: 8px 0; text-align: left;
                   color: var(--accent); font-size: 15px; font-variant-numeric: tabular-nums; }
   li .bill-link small { color: var(--hint); font-size: 13px; }
   li .bill .remove { width: 48px; padding: 6px 0; font-size: 18px; }
+  li .bill-link.hand { cursor: default; color: var(--text); }
   li .scan-another { padding: 8px 0; color: var(--accent); font-size: 15px; }
+  li .add-amount { width: 40px; color: var(--accent); font-size: 14px; font-weight: 600; }
+  li .amount-entry { display: flex; gap: 8px; align-items: center; padding: 4px 14px 4px 0; }
+  li .amount-entry input { flex: 1; min-width: 0; width: auto; height: auto; padding: 6px 10px; border: 1px solid var(--line);
+                           border-radius: 8px; background: var(--card); font-size: 15px; }
+  li .amount-entry .primary { width: auto; padding: 6px 14px; font-size: 15px; }
   li.dragging { z-index: 1; background: var(--card); box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
   body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
   .bone { flex: 1; height: 14px; margin: 0 14px; border-radius: 7px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
@@ -178,6 +187,7 @@
   let collapsed = new Set(); // ids of sections collapsed on this device (see loadCollapsed)
   let recents = [];          // the user's lists, newest first (see loadRecents)
   let billsOpen = null;      // id of the section whose bills are shown
+  let entering = null;       // id of the section an amount is being typed for; polls wait for it
   // Telegram's QR scanner: Bot API 6.4+, phones only.
   const canScan = !!tg?.isVersionAtLeast?.('6.4') && ['android', 'ios'].includes(tg.platform);
 
@@ -247,11 +257,12 @@
       input?.focus();
       input?.select();
     }
+    if (entering) ul.querySelector('.amount-entry input')?.focus();
     ul.hidden = deleted || !rows.length;
     $('empty').hidden = deleted || !!rows.length;
     $('form').hidden = $('share').hidden = deleted;
     $('rename').disabled = deleted;
-    if (deleted) { endRename(false); editing = null; }
+    if (deleted) { endRename(false); editing = entering = null; }
     showHeader();
     // Shared messages carry the name, so a list needs one before it's shared.
     $('share').disabled = !name;
@@ -370,11 +381,24 @@
       count.textContent = plural(n, 'item');
       label.append(count);
     }
-    li.append(grip, label);
+    li.append(grip, label, edit);
     const bills = item.bills || [];
     if (bills.length || canScan) li.append(billsButton(item));
-    li.append(edit, deleteButton(item, 'section'));
-    if (billsOpen === item.id && bills.length) { li.classList.add('open'); li.append(billsPanel(item)); }
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'add-amount';
+    add.textContent = '+€';
+    add.disabled = !!item.saving;
+    add.setAttribute('aria-label', 'Add an amount to section ' + item.text);
+    add.onclick = () => startEnter(item.id);
+    li.append(add, deleteButton(item, 'section'));
+    // The controls get a line of their own, with the bills below it.
+    const head = document.createElement('div');
+    head.className = 'head';
+    head.append(...li.childNodes);
+    li.append(head);
+    const open = billsOpen === item.id && bills.length;
+    if (open || entering === item.id) { li.classList.add('open'); li.append(billsPanel(item, open)); }
     return li;
   }
 
@@ -403,36 +427,38 @@
     return button;
   }
 
-  // The section's bills: each opens its link or is removed, and another can be scanned.
-  function billsPanel(item) {
+  // Under the section: its bills when open (each opens its link or is removed, and
+  // another can be scanned), and the field for an amount being entered.
+  function billsPanel(item, open) {
     const panel = document.createElement('div');
     panel.className = 'bills';
-    for (const bill of item.bills) {
+    if (open) for (const bill of item.bills) {
       const row = document.createElement('div');
       row.className = 'bill';
-      const link = document.createElement('button');
-      link.type = 'button';
-      link.className = 'bill-link';
+      // A scanned bill opens its link; an amount entered by hand is just shown.
+      const link = document.createElement(bill.url ? 'button' : 'span');
+      link.className = 'bill-link' + (bill.url ? '' : ' hand');
       link.textContent = money(bill.amount);
-      const when = billDate(bill.url);
-      if (when) {
-        const small = document.createElement('small');
-        small.textContent = when;
-        link.append(small);
+      const small = document.createElement('small');
+      small.textContent = bill.url ? billDate(bill.url) : 'entered by hand';
+      if (small.textContent) link.append(small);
+      if (bill.url) {
+        link.type = 'button';
+        link.setAttribute('aria-label', `Open the ${money(bill.amount)} bill`);
+        link.onclick = () => tg.openLink(bill.url);
       }
-      link.setAttribute('aria-label', `Open the ${money(bill.amount)} bill`);
-      link.onclick = () => tg.openLink(bill.url);
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'remove';
       del.textContent = '×';
       del.disabled = !!item.saving;
-      del.setAttribute('aria-label', `Remove the ${money(bill.amount)} bill`);
-      del.onclick = () => removeBill(item.id, bill.url);
+      del.setAttribute('aria-label', `Remove ${money(bill.amount)}`);
+      del.onclick = () => removeBill(item.id, bill);
       row.append(link, del);
       panel.append(row);
     }
-    if (canScan) {
+    if (entering === item.id) panel.append(amountEntry());
+    else if (open && canScan) {
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'scan-another';
@@ -442,6 +468,56 @@
       panel.append(more);
     }
     return panel;
+  }
+
+  function amountEntry() {
+    const row = document.createElement('div');
+    row.className = 'amount-entry';
+    const input = document.createElement('input');
+    input.inputMode = 'decimal';
+    input.autocomplete = 'off';
+    input.maxLength = 10;
+    input.placeholder = 'Amount, €';
+    input.enterKeyHint = 'done';
+    input.setAttribute('aria-label', 'Amount spent, in euros');
+    input.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); endEnter(true); }
+      if (e.key === 'Escape') endEnter(false);
+    };
+    input.onblur = () => endEnter(true);
+    // A decimal keypad may have no Enter key, so there's a button too. Pressing it
+    // mustn't blur the field first: that would redraw the row and lose the click.
+    const ok = document.createElement('button');
+    ok.type = 'button';
+    ok.className = 'primary';
+    ok.textContent = 'Add';
+    ok.onpointerdown = ok.onmousedown = e => e.preventDefault();
+    ok.onclick = () => endEnter(true);
+    row.append(input, ok);
+    return row;
+  }
+
+  function startEnter(id) {
+    if (entering || editing || drag || stopped) return;
+    entering = id;
+    epoch++; // a poll in flight would redraw the list
+    render();
+  }
+
+  // Saves the amount typed, if it is one: 12, 12.5 or 12,50.
+  function endEnter(save) {
+    if (!entering) return;
+    const id = entering;
+    const value = $('list').querySelector('.amount-entry input')?.value.trim() || '';
+    entering = null;
+    const m = /^(\d{1,7})(?:[.,](\d{1,2}))?$/.exec(value);
+    const cents = m && +m[1] * 100 + +(m[2] || '').padEnd(2, '0');
+    if (save && cents) addAmount(id, cents);
+    else {
+      if (save && value) toast('Enter an amount, like 12.50.');
+      render();
+    }
+    poll();
   }
 
   const money = cents => '€' + (cents / 100).toFixed(2); // Montenegro's bills are in euros
@@ -488,18 +564,30 @@
   }
 
   function addBill(id, url, amount) {
-    const section = items.find(i => i.id === id);
-    if (!section) return toast('That section was deleted.');
-    if (section.bills?.some(b => b.url === url)) return toast('That bill is already in this section.');
-    if ((section.bills?.length || 0) >= 50) return toast('A section can have up to 50 bills.');
-    tg.HapticFeedback?.notificationOccurred('success');
-    mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: [...(i.bills || []), { url, amount }] } : i); },
-           () => api('POST', `/items/${id}/bills`, { url }));
+    if (items.find(i => i.id === id)?.bills?.some(b => b.url === url)) return toast('That bill is already in this section.');
+    pushBill(id, { url, amount }, { url });
   }
 
-  function removeBill(id, url) {
-    mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: (i.bills || []).filter(b => b.url !== url) } : i); },
-           () => api('POST', `/items/${id}/bills/delete`, { url }));
+  // The id lets it be removed before the server has answered.
+  function addAmount(id, amount) {
+    const bill = { id: newId().slice(0, 16), amount };
+    pushBill(id, bill, bill);
+  }
+
+  function pushBill(id, bill, body) {
+    const section = items.find(i => i.id === id);
+    if (!section) return toast('That section was deleted.');
+    if ((section.bills?.length || 0) >= 50) return toast('A section can have up to 50 bills.');
+    tg.HapticFeedback?.notificationOccurred('success');
+    mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: [...(i.bills || []), bill] } : i); },
+           () => api('POST', `/items/${id}/bills`, body));
+  }
+
+  // A scanned bill is known by its url, an amount entered by hand by its id.
+  function removeBill(id, bill) {
+    const key = bill.url ? 'url' : 'id';
+    mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: (i.bills || []).filter(b => b[key] !== bill[key]) } : i); },
+           () => api('POST', `/items/${id}/bills/delete`, { [key]: bill[key] }));
   }
 
   function itemRow(item) {
@@ -551,7 +639,8 @@
     const who = new Set();
     let added = 0, checked = 0, unchecked = 0, edited = 0, addedSections = 0, renamedSections = 0;
     let addedBills = 0, removedBills = 0;
-    const bills = item => (item.bills || []).map(b => b.url).join(' ');
+    const billKey = b => b.url || b.id;
+    const bills = item => (item.bills || []).map(billKey).join(' ');
     for (const item of data.items) {
       const was = before.get(item.id);
       if (item.updated_by === me || (was && was.text === item.text && was.done === item.done &&
@@ -561,8 +650,8 @@
       if (!was) item.header ? addedSections++ : added++;
       else if (was.text !== item.text) item.header ? renamedSections++ : edited++;
       else if (bills(was) !== bills(item)) {
-        const urls = new Set((was.bills || []).map(b => b.url));
-        const n = (item.bills || []).filter(b => !urls.has(b.url)).length;
+        const keys = new Set((was.bills || []).map(billKey));
+        const n = (item.bills || []).filter(b => !keys.has(billKey(b))).length;
         addedBills += n;
         removedBills += (was.bills || []).length + n - (item.bills || []).length;
       }
@@ -708,7 +797,7 @@
   // Drag by the handle: the row follows the pointer, and the other rows make
   // room as it passes their middle. Pointer events cover touch and mouse.
   function startDrag(e, li) {
-    if (e.button > 0 || drag || editing || stopped) return;
+    if (e.button > 0 || drag || editing || entering || stopped) return;
     e.preventDefault();
     const ul = $('list');
     // A section folds up while dragged: its items leave the list and come back
@@ -855,7 +944,7 @@
 
   // Sections are named in place: 'new' adds one at the end.
   function startEdit(id) {
-    if (editing || drag || stopped) return;
+    if (editing || entering || drag || stopped) return;
     editing = id;
     epoch++; // a poll in flight would redraw the list
     render();
@@ -884,7 +973,7 @@
 
   async function poll() {
     clearTimeout(timer);
-    if (stopped || polling || pending || drag || editing || !visible()) return; // mutate(), endDrag() and endEdit() poll when done
+    if (stopped || polling || pending || drag || editing || entering || !visible()) return; // mutate(), endDrag(), endEdit() and endEnter() poll when done
     polling = true;
     const started = epoch;
     let again = false;
@@ -1028,6 +1117,7 @@
     if (drag) return;
     if (renaming) $('name-input').blur();
     if (editing) endEdit(true);
+    if (entering) endEnter(true);
     $('lists').hidden = false;
     document.querySelector('main').classList.add('picking');
     renderLists();

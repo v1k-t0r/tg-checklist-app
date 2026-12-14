@@ -6,9 +6,9 @@ lists/{id}: id, name (absent until renamed), version, item_count, deleted (set o
             list's order; see _full_order), and the last change:
             updated_by, updated_by_name, updated_at
 items/{id}: id, list_id, text, done, header (true for section headers, which
-            are never done; absent otherwise), bills (sections only, absent until a
-            bill is scanned: [{url, amount}], amount in cents), updated_by,
-            updated_by_name, updated_at
+            are never done; absent otherwise), bills (sections only, absent until one
+            is added: [{url, amount}] for a scanned bill, [{id, amount}] for an amount
+            entered by hand; amount in cents), updated_by, updated_by_name, updated_at
 
 updated_by_name is the Telegram "@username" or first name, shown to others
 with the list's link.
@@ -231,9 +231,12 @@ class FirestoreStore:
         return self._run(txn)
 
     def add_bill(self, item_id, bill, change):
-        """Adds a bill ({url, amount}) to a section. A bill it has already stays once."""
+        """Adds a bill ({url, amount} or {id, amount}) to a section. A bill it has
+        already (the same url or id) stays once."""
+        key = "url" if "url" in bill else "id"
+
         def add(bills):
-            if any(b["url"] == bill["url"] for b in bills):
+            if any(b.get(key) == bill[key] for b in bills):
                 return bills
             if len(bills) >= MAX_BILLS:
                 raise BillsFull
@@ -241,8 +244,9 @@ class FirestoreStore:
 
         return self._change_bills(item_id, add, change)
 
-    def remove_bill(self, item_id, url, change):
-        return self._change_bills(item_id, lambda bills: [b for b in bills if b["url"] != url],
+    def remove_bill(self, item_id, key, value, change):
+        """Removes the bill whose key ("url" or "id") is value."""
+        return self._change_bills(item_id, lambda bills: [b for b in bills if b.get(key) != value],
                                   change)
 
     def _change_bills(self, item_id, update, change):

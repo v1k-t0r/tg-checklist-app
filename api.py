@@ -25,6 +25,10 @@ ITEM_ID = re.compile(r"[0-9a-f]{28}")
 BILL_HOSTS = {"mapr.tax.gov.me"}  # Montenegro
 MAX_BILL_URL = 1000
 AMOUNT = re.compile(r"(\d{1,7})(?:\.(\d{1,2}))?")
+# Amounts entered by hand: in cents, with an id the client makes (so it can remove one
+# before the server answers).
+BILL_ID = re.compile(r"[0-9a-f]{16}")
+MAX_AMOUNT = 999_999_999
 
 
 # Firestore documents written per change: the item, and the list's version.
@@ -228,21 +232,35 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
 
     @app.post("/items/<item_id>/bills")
     def add_bill(item_id):
-        """Adds a scanned bill to a section; the server reads its amount from the link."""
+        """Adds a scanned bill ({url}: the server reads its amount from the link) or an
+        amount entered by hand ({id, amount}) to a section."""
         check_id(ITEM_ID, item_id)
-        url = json_body().get("url")
-        bill = {"url": url, "amount": bill_amount(url)}
+        body = json_body()
+        if "url" in body and "amount" not in body and "id" not in body:
+            bill = {"url": body["url"], "amount": bill_amount(body["url"])}
+        elif set(body) == {"id", "amount"}:
+            amount = body["amount"]
+            if not (isinstance(amount, int) and not isinstance(amount, bool)
+                    and 1 <= amount <= MAX_AMOUNT):
+                abort(400, f"amount must be 1-{MAX_AMOUNT} cents")
+            bill = {"id": bill_id(body["id"]), "amount": amount}
+        else:
+            abort(400, "send a url, or an id and an amount")
         limiter.reserve_writes(WRITES_PER_CHANGE)
         return jsonify(to_json(store.add_bill(item_id, bill, change()))), 201
 
     @app.post("/items/<item_id>/bills/delete")
     def remove_bill(item_id):
         check_id(ITEM_ID, item_id)
-        url = json_body().get("url")
-        if not isinstance(url, str):
-            abort(400, "url must be a string")
+        body = json_body()
+        if set(body) == {"url"} and isinstance(body["url"], str):
+            key, value = "url", body["url"]
+        elif set(body) == {"id"}:
+            key, value = "id", bill_id(body["id"])
+        else:
+            abort(400, "send the bill's url or id")
         limiter.reserve_writes(WRITES_PER_CHANGE)
-        return jsonify(to_json(store.remove_bill(item_id, url, change())))
+        return jsonify(to_json(store.remove_bill(item_id, key, value, change())))
 
     @app.delete("/items/<item_id>")
     def delete_item(item_id):
@@ -382,6 +400,12 @@ def bill_amount(url):
     if not match:
         abort(400, "bill link has no amount")
     return int(match[1]) * 100 + int((match[2] or "").ljust(2, "0"))
+
+
+def bill_id(value):
+    if not (isinstance(value, str) and BILL_ID.fullmatch(value)):
+        abort(400, "id must be 16 hex digits")
+    return value
 
 
 def to_json(item):

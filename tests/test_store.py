@@ -149,8 +149,12 @@ def test_bills(store, monkeypatch):
     assert store.add_bill("h", a, BY)["bills"] == [a]  # kept once
     assert store.add_bill("h", b, BY)["bills"] == [a, b]
     assert store.list_items("L")[0]["bills"] == [a, b]
-    assert store.remove_bill("h", a["url"], bob)["bills"] == [b]
+    assert store.remove_bill("h", "url", a["url"], bob)["bills"] == [b]
     assert (meta(store)["version"], meta(store)["updated_by"]) == (6, 7)
+    hand = {"id": "ab" * 8, "amount": 1250}
+    assert store.add_bill("h", hand, BY)["bills"] == [b, hand]
+    assert store.add_bill("h", hand, BY)["bills"] == [b, hand]
+    assert store.remove_bill("h", "id", hand["id"], BY)["bills"] == [b]
     monkeypatch.setattr(store_module, "MAX_BILLS", 1)
     with pytest.raises(BillsFull):
         store.add_bill("h", a, BY)

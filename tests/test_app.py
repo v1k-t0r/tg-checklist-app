@@ -108,8 +108,10 @@ class MemoryStore:
         return self.items[item_id]
 
     def add_bill(self, item_id, bill, change):
+        key = "url" if "url" in bill else "id"
+
         def add(bills):
-            if any(b["url"] == bill["url"] for b in bills):
+            if any(b.get(key) == bill[key] for b in bills):
                 return bills
             if len(bills) >= store_module.MAX_BILLS:
                 raise store_module.BillsFull
@@ -117,8 +119,8 @@ class MemoryStore:
 
         return self._change_bills(item_id, add, change)
 
-    def remove_bill(self, item_id, url, change):
-        return self._change_bills(item_id, lambda bills: [b for b in bills if b["url"] != url],
+    def remove_bill(self, item_id, key, value, change):
+        return self._change_bills(item_id, lambda bills: [b for b in bills if b.get(key) != value],
                                   change)
 
     def _change_bills(self, item_id, update, change):
@@ -440,10 +442,15 @@ def test_list_full(client, auth, monkeypatch):
     assert (post().status_code, post().status_code) == (201, 409)
 
 
+def add_hand(client, auth, section, body):
+    return client.post(f"/items/{section}/bills", json=body, headers=auth)
+
+
 BILL = "https://mapr.tax.gov.me/ic/#/verify?iic=0E68&tin=02739500&crtd=2026-12-12T16:43:28%2001:00&prc="
 
 
-def test_bills(client, auth, monkeypatch):
+def test_bills(auth, monkeypatch):
+    client = create_app(MemoryStore(), TOKEN, limiter=Limiter(writes_per_minute=100)).test_client()
     url = f"/lists/{LIST}"
     section = client.post(url + "/items", json={"text": "Food", "header": True}, headers=auth).json["id"]
     item = client.post(url + "/items", json={"text": "milk"}, headers=auth).json["id"]
@@ -462,9 +469,19 @@ def test_bills(client, auth, monkeypatch):
         assert add(bad).status_code == 400, bad
     assert add(BILL + "1", item).status_code == 400  # not a section
     assert add(BILL + "1", "0" * 28).status_code == 404
-    remove = lambda link: client.post(f"/items/{section}/bills/delete", json={"url": link}, headers=auth)
-    assert [b["amount"] for b in remove(BILL + "7.5").json["bills"]] == [1302, 100]
-    assert client.post(f"/items/{section}/bills/delete", json={}, headers=auth).status_code == 400
+    remove = lambda body: client.post(f"/items/{section}/bills/delete", json=body, headers=auth)
+    assert [b["amount"] for b in remove({"url": BILL + "7.5"}).json["bills"]] == [1302, 100]
+    # Amounts entered by hand: a client-made id, and cents.
+    hand = {"id": "ab" * 8, "amount": 1250}
+    assert add_hand(client, auth, section, hand).json["bills"][-1] == hand
+    assert len(add_hand(client, auth, section, hand).json["bills"]) == 3  # kept once
+    for bad in ({"id": "ab" * 8}, {"amount": 5}, {"id": "x", "amount": 5}, {"id": "cd" * 8, "amount": 0},
+                {"id": "cd" * 8, "amount": 10**9 + 1}, {"id": "cd" * 8, "amount": 1.5},
+                {"id": "cd" * 8, "amount": True}, {"id": "cd" * 8, "amount": 5, "url": BILL + "1"}):
+        assert add_hand(client, auth, section, bad).status_code == 400, bad
+    assert [b["amount"] for b in remove({"id": hand["id"]}).json["bills"]] == [1302, 100]
+    for bad in ({}, {"url": 5}, {"id": 5}, {"url": BILL, "id": "ab" * 8}):
+        assert remove(bad).status_code == 400, bad
     monkeypatch.setattr(store_module, "MAX_BILLS", 2)
     assert add(BILL + "9").status_code == 409
     # Copies start without bills.
