@@ -67,6 +67,18 @@
   li .section-input { flex: 1; min-width: 0; width: auto; height: auto; margin: 6px 0; padding: 6px 10px;
                       border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px; }
   li .section-input:last-child { margin-right: 14px; }
+  /* Bills: the scan button, or the total once a section has bills; it opens the bills under the name */
+  li .bills-button { width: auto; min-width: 40px; padding: 0 8px; color: var(--accent); font-size: 14px; font-weight: 600;
+                     font-variant-numeric: tabular-nums; display: flex; align-items: center; justify-content: center; }
+  li.section.open { flex-wrap: wrap; }
+  li .bills { flex-basis: 100%; padding: 0 0 6px 36px; }
+  li .bill { display: flex; align-items: center; }
+  li .bills button { width: auto; align-self: auto; }
+  li .bill-link { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; padding: 8px 0; text-align: left;
+                  color: var(--accent); font-size: 15px; font-variant-numeric: tabular-nums; }
+  li .bill-link small { color: var(--hint); font-size: 13px; }
+  li .bill .remove { width: 48px; padding: 6px 0; font-size: 18px; }
+  li .scan-another { padding: 8px 0; color: var(--accent); font-size: 15px; }
   li.dragging { z-index: 1; background: var(--card); box-shadow: 0 4px 16px rgb(0 0 0 / .2); }
   body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
   .bone { flex: 1; height: 14px; margin: 0 14px; border-radius: 7px; background: var(--line); animation: pulse 1.2s ease-in-out infinite; }
@@ -165,6 +177,9 @@
   let editing = null; // id of the section being named, or 'new'; polls wait for it too
   let collapsed = new Set(); // ids of sections collapsed on this device (see loadCollapsed)
   let recents = [];          // the user's lists, newest first (see loadRecents)
+  let billsOpen = null;      // id of the section whose bills are shown
+  // Telegram's QR scanner: Bot API 6.4+, phones only.
+  const canScan = !!tg?.isVersionAtLeast?.('6.4') && ['android', 'ios'].includes(tg.platform);
 
   function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -289,8 +304,9 @@
     del.onclick = () => {
       if (editing === item.id) { editing = null; render(); poll(); }
       // A section goes with its items, so one with items asks first.
-      const n = item.header ? block(item.id).length - 1 : 0;
-      if (n) confirmThen(`Delete section “${item.text}” and its ${plural(n, 'item')}?`, () => remove(item));
+      const n = item.header ? block(item.id).length - 1 : 0, b = item.bills?.length || 0;
+      const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean).join(' and ');
+      if (what) confirmThen(`Delete section “${item.text}” and its ${what}?`, () => remove(item));
       else remove(item);
     };
     return del;
@@ -354,8 +370,136 @@
       count.textContent = plural(n, 'item');
       label.append(count);
     }
-    li.append(grip, label, edit, deleteButton(item, 'section'));
+    li.append(grip, label);
+    const bills = item.bills || [];
+    if (bills.length || canScan) li.append(billsButton(item));
+    li.append(edit, deleteButton(item, 'section'));
+    if (billsOpen === item.id && bills.length) { li.classList.add('open'); li.append(billsPanel(item)); }
     return li;
+  }
+
+  // A section without bills scans one; with bills, it shows their total and opens them.
+  function billsButton(item) {
+    const bills = item.bills || [];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'bills-button';
+    button.disabled = !!item.saving;
+    if (bills.length) {
+      const total = money(bills.reduce((sum, b) => sum + b.amount, 0));
+      button.textContent = total;
+      button.setAttribute('aria-expanded', String(billsOpen === item.id));
+      button.setAttribute('aria-label', `${plural(bills.length, 'bill')}, ${total} in all, in section ${item.text}`);
+      button.onclick = () => { billsOpen = billsOpen === item.id ? null : item.id; render(); };
+    } else {
+      // A QR code: three finder squares and a few modules.
+      button.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
+        '<path fill="none" stroke="currentColor" stroke-width="1.6" d="M2.8 2.8h5v5h-5zM12.2 2.8h5v5h-5zM2.8 12.2h5v5h-5z"/>' +
+        '<path d="M4.5 4.5h1.6v1.6H4.5zM13.9 4.5h1.6v1.6h-1.6zM4.5 13.9h1.6v1.6H4.5zM11.5 11.5h2.2v2.2h-2.2zM15.8 11.5h2.2v2.2h-2.2z' +
+        'M13.7 13.7h2.1v2.1h-2.1zM11.5 15.8h2.2v2.2h-2.2zM15.8 15.8h2.2v2.2h-2.2z"/></svg>';
+      button.setAttribute('aria-label', 'Scan a bill for section ' + item.text);
+      button.onclick = () => scanBill(item.id);
+    }
+    return button;
+  }
+
+  // The section's bills: each opens its link or is removed, and another can be scanned.
+  function billsPanel(item) {
+    const panel = document.createElement('div');
+    panel.className = 'bills';
+    for (const bill of item.bills) {
+      const row = document.createElement('div');
+      row.className = 'bill';
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'bill-link';
+      link.textContent = money(bill.amount);
+      const when = billDate(bill.url);
+      if (when) {
+        const small = document.createElement('small');
+        small.textContent = when;
+        link.append(small);
+      }
+      link.setAttribute('aria-label', `Open the ${money(bill.amount)} bill`);
+      link.onclick = () => tg.openLink(bill.url);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'remove';
+      del.textContent = '×';
+      del.disabled = !!item.saving;
+      del.setAttribute('aria-label', `Remove the ${money(bill.amount)} bill`);
+      del.onclick = () => removeBill(item.id, bill.url);
+      row.append(link, del);
+      panel.append(row);
+    }
+    if (canScan) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'scan-another';
+      more.textContent = 'Scan another bill';
+      more.disabled = !!item.saving;
+      more.onclick = () => scanBill(item.id);
+      panel.append(more);
+    }
+    return panel;
+  }
+
+  const money = cents => '€' + (cents / 100).toFixed(2); // Montenegro's bills are in euros
+
+  // Bills are the links in fiscal receipts' QR codes; the total is their prc parameter,
+  // after the # (https://mapr.tax.gov.me/ic/#/verify?...&prc=13.02). The server checks
+  // them the same way (api.py bill_amount).
+  const BILL_HOSTS = ['mapr.tax.gov.me'];
+
+  function billParams(link) {
+    let url;
+    try { url = new URL(link); } catch { return null; }
+    if (link.length > 1000 || url.protocol !== 'https:' || !BILL_HOSTS.includes(url.hostname) ||
+        url.username || url.port) return null;
+    const hash = new URLSearchParams(url.hash.split('?')[1] || '');
+    return name => hash.get(name) ?? url.searchParams.get(name);
+  }
+
+  // In cents, or null if the link isn't a bill.
+  function billAmount(link) {
+    const param = billParams(link);
+    const m = param && /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(param('prc') || '');
+    return m ? +m[1] * 100 + +(m[2] || '').padEnd(2, '0') : null;
+  }
+
+  // When the bill was issued (crtd, like 2026-12-12T16:43:28+01:00), if it says.
+  function billDate(link) {
+    const crtd = billParams(link)?.('crtd')?.replace(' ', '+'); // an unescaped + reads as a space
+    const date = crtd && new Date(crtd);
+    return date && !isNaN(date) ? date.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  }
+
+  function scanBill(id) {
+    try {
+      tg.showScanQrPopup({ text: 'Scan the QR code on the bill' }, link => {
+        const amount = billAmount(link);
+        if (amount === null) toast("That QR code isn't a bill.");
+        else addBill(id, link, amount);
+        return true; // closes the scanner
+      });
+    } catch {
+      toast("QR codes can't be scanned here.");
+    }
+  }
+
+  function addBill(id, url, amount) {
+    const section = items.find(i => i.id === id);
+    if (!section) return toast('That section was deleted.');
+    if (section.bills?.some(b => b.url === url)) return toast('That bill is already in this section.');
+    if ((section.bills?.length || 0) >= 50) return toast('A section can have up to 50 bills.');
+    tg.HapticFeedback?.notificationOccurred('success');
+    mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: [...(i.bills || []), { url, amount }] } : i); },
+           () => api('POST', `/items/${id}/bills`, { url }));
+  }
+
+  function removeBill(id, url) {
+    mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: (i.bills || []).filter(b => b.url !== url) } : i); },
+           () => api('POST', `/items/${id}/bills/delete`, { url }));
   }
 
   function itemRow(item) {
@@ -406,13 +550,22 @@
     const after = new Set(data.items.map(i => i.id));
     const who = new Set();
     let added = 0, checked = 0, unchecked = 0, edited = 0, addedSections = 0, renamedSections = 0;
+    let addedBills = 0, removedBills = 0;
+    const bills = item => (item.bills || []).map(b => b.url).join(' ');
     for (const item of data.items) {
       const was = before.get(item.id);
-      if (item.updated_by === me || (was && was.text === item.text && was.done === item.done)) continue;
+      if (item.updated_by === me || (was && was.text === item.text && was.done === item.done &&
+                                     bills(was) === bills(item))) continue;
       fresh.add(item.id);
       who.add(item.updated_by_name);
       if (!was) item.header ? addedSections++ : added++;
       else if (was.text !== item.text) item.header ? renamedSections++ : edited++;
+      else if (bills(was) !== bills(item)) {
+        const urls = new Set((was.bills || []).map(b => b.url));
+        const n = (item.bills || []).filter(b => !urls.has(b.url)).length;
+        addedBills += n;
+        removedBills += (was.bills || []).length + n - (item.bills || []).length;
+      }
       else if (item.done) checked++;
       else unchecked++;
     }
@@ -428,6 +581,8 @@
       edited && 'edited ' + plural(edited, 'item'),
       addedSections && 'added ' + plural(addedSections, 'section'),
       renamedSections && 'renamed ' + plural(renamedSections, 'section'),
+      addedBills && 'added ' + plural(addedBills, 'bill'),
+      removedBills && 'removed ' + plural(removedBills, 'bill'),
       removed && 'removed ' + plural(removed, 'item'),
       moved && 'reordered the list',
       renamed && `renamed the list to “${data.name}”`,

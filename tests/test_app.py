@@ -107,6 +107,28 @@ class MemoryStore:
         self._bump(self.items[item_id]["list_id"], changes)
         return self.items[item_id]
 
+    def add_bill(self, item_id, bill, change):
+        def add(bills):
+            if any(b["url"] == bill["url"] for b in bills):
+                return bills
+            if len(bills) >= store_module.MAX_BILLS:
+                raise store_module.BillsFull
+            return bills + [bill]
+
+        return self._change_bills(item_id, add, change)
+
+    def remove_bill(self, item_id, url, change):
+        return self._change_bills(item_id, lambda bills: [b for b in bills if b["url"] != url],
+                                  change)
+
+    def _change_bills(self, item_id, update, change):
+        item = self.items.get(item_id)
+        if item is None:
+            raise store_module.NotFound
+        if not item.get("header"):
+            raise store_module.NotSection
+        return self.patch_item(item_id, {"bills": update(item.get("bills", []))} | change)
+
     def delete_list(self, list_id, change):
         if list_id not in self.versions:
             raise store_module.NotFound
@@ -416,3 +438,36 @@ def test_list_full(client, auth, monkeypatch):
     monkeypatch.setattr(store_module, "MAX_ITEMS", 1)
     post = lambda: client.post(f"/lists/{LIST}/items", json={"text": "x"}, headers=auth)
     assert (post().status_code, post().status_code) == (201, 409)
+
+
+BILL = "https://mapr.tax.gov.me/ic/#/verify?iic=0E68&tin=02739500&crtd=2026-12-12T16:43:28%2001:00&prc="
+
+
+def test_bills(client, auth, monkeypatch):
+    url = f"/lists/{LIST}"
+    section = client.post(url + "/items", json={"text": "Food", "header": True}, headers=auth).json["id"]
+    item = client.post(url + "/items", json={"text": "milk"}, headers=auth).json["id"]
+    add = lambda link, i=section: client.post(f"/items/{i}/bills", json={"url": link}, headers=auth)
+    r = add(BILL + "13.02")
+    assert r.status_code == 201 and r.json["bills"] == [{"url": BILL + "13.02", "amount": 1302}]
+    assert add(BILL + "13.02").json["bills"] == r.json["bills"]  # the same bill again: kept once
+    assert add(BILL + "7.5").json["bills"][1]["amount"] == 750
+    assert add("https://mapr.tax.gov.me/ic/?prc=1").json["bills"][2]["amount"] == 100
+    got = client.get(url, headers=auth).json["items"][0]["bills"]
+    assert [b["amount"] for b in got] == [1302, 750, 100]
+    for bad in (None, 5, BILL, BILL + "1.234", BILL + "-1", BILL + "1e3",
+                BILL.replace("https", "http") + "1", BILL.replace("tax.gov.me", "tax.gov.me.evil.com") + "1",
+                "https://evil.com/#mapr.tax.gov.me?prc=1", BILL.replace("mapr", "x@mapr") + "1",
+                BILL + "1&x=" + "a" * 1000):
+        assert add(bad).status_code == 400, bad
+    assert add(BILL + "1", item).status_code == 400  # not a section
+    assert add(BILL + "1", "0" * 28).status_code == 404
+    remove = lambda link: client.post(f"/items/{section}/bills/delete", json={"url": link}, headers=auth)
+    assert [b["amount"] for b in remove(BILL + "7.5").json["bills"]] == [1302, 100]
+    assert client.post(f"/items/{section}/bills/delete", json={}, headers=auth).status_code == 400
+    monkeypatch.setattr(store_module, "MAX_BILLS", 2)
+    assert add(BILL + "9").status_code == 409
+    # Copies start without bills.
+    copy = client.post(url + "/copy", json={"to": "cd" * 16}, headers=auth)
+    assert "bills" not in client.get("/lists/" + "cd" * 16, headers=auth).json["items"][0]
+    assert copy.status_code == 201

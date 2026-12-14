@@ -23,6 +23,13 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   to delete it with its items (a section with items asks first). Collapsed sections are
   remembered on each device, not shared. An item moved or added into a collapsed section opens
   it. Sections count toward the 200-item limit.
+- **Bills:** on a phone, tap a section's scan button (the frame next to its name) and scan the
+  QR code on a fiscal receipt (Montenegro's, `mapr.tax.gov.me`). The button then shows the total
+  spent in that section. Tap the total to see its bills: tap one to open its link, **×** to
+  remove it, or **Scan another bill**. A bill already in the section isn't added twice; a
+  section holds up to 50. Bills are shared like everything else; a duplicated list starts
+  without them. Telegram scans QR codes only in its phone apps, so elsewhere sections show
+  their totals but can't scan.
 - **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
   focus the handle and press the up or down arrow (a section moves past the next section).
   New items go to the end.
@@ -269,6 +276,8 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `POST /lists/:id/items` | `{"text", "header"?}` | 201 and the item (a section header if `header` is true); creates the list if needed |
 | `POST /lists/:id/copy` | `{"to"}` | 201 and the new list's id and name; copies the list to the new id `to`, items unchecked (409 if `to` exists) |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
+| `POST /items/:id/bills` | `{"url"}` | 201 and the section with the bill added, its `amount` (cents) read from the link's `prc`; 400 if the link isn't a bill or the item isn't a section, 409 past 50 bills |
+| `POST /items/:id/bills/delete` | `{"url"}` | the section without that bill |
 | `POST /lists/:id/move` | `{"ids", "before"}` | 204; moves those items, in that order, before the item `before`, or last if `null` |
 | `POST /lists/:id/items/delete` | `{"ids"}` | 204; deletes those items (a section and its items) as one change; ids not in the list are ignored |
 | `DELETE /items/:id` | | 204 |

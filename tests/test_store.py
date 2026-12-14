@@ -10,7 +10,8 @@ from google.cloud import firestore
 
 import store as store_module
 from api import create_app
-from store import DELETED_TTL, INACTIVE_AFTER, Exists, FirestoreStore, Gone, ListFull, NotFound
+from store import (DELETED_TTL, INACTIVE_AFTER, BillsFull, Exists, FirestoreStore, Gone, ListFull,
+                   NotFound, NotSection)
 from test_app import TOKEN, sign, test_crud  # noqa: F401 (runs it against Firestore too)
 
 pytestmark = pytest.mark.skipif(
@@ -137,6 +138,26 @@ def test_patch(store):
     assert store.patch_item("i", changes) == item | changes
     assert store.list_items("L") == [item | changes]
     assert meta(store) == {"id": "L", "version": 2, "item_count": 1, "order": ["i"]} | by
+
+
+def test_bills(store, monkeypatch):
+    store.add_item(new_item(item_id="h", text="Food") | {"header": True})
+    store.add_item(new_item(item_id="i"))
+    bob = BY | {"updated_by": 7, "updated_by_name": "Bob"}
+    a, b = {"url": "https://x/a", "amount": 1302}, {"url": "https://x/b", "amount": 5}
+    assert store.add_bill("h", a, bob)["bills"] == [a]
+    assert store.add_bill("h", a, BY)["bills"] == [a]  # kept once
+    assert store.add_bill("h", b, BY)["bills"] == [a, b]
+    assert store.list_items("L")[0]["bills"] == [a, b]
+    assert store.remove_bill("h", a["url"], bob)["bills"] == [b]
+    assert (meta(store)["version"], meta(store)["updated_by"]) == (6, 7)
+    monkeypatch.setattr(store_module, "MAX_BILLS", 1)
+    with pytest.raises(BillsFull):
+        store.add_bill("h", a, BY)
+    with pytest.raises(NotSection):
+        store.add_bill("i", a, BY)
+    with pytest.raises(NotFound):
+        store.add_bill("nope", a, BY)
 
 
 def test_delete(store):

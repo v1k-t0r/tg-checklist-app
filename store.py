@@ -6,7 +6,9 @@ lists/{id}: id, name (absent until renamed), version, item_count, deleted (set o
             list's order; see _full_order), and the last change:
             updated_by, updated_by_name, updated_at
 items/{id}: id, list_id, text, done, header (true for section headers, which
-            are never done; absent otherwise), updated_by, updated_by_name, updated_at
+            are never done; absent otherwise), bills (sections only, absent until a
+            bill is scanned: [{url, amount}], amount in cents), updated_by,
+            updated_by_name, updated_at
 
 updated_by_name is the Telegram "@username" or first name, shown to others
 with the list's link.
@@ -22,6 +24,7 @@ from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 MAX_ITEMS = 200
+MAX_BILLS = 50  # per section
 # A deleted list is kept this long, so its link says it was deleted, then removed.
 DELETED_TTL = timedelta(days=15)
 # A list nobody has changed for this long is deleted (expire_inactive).
@@ -40,6 +43,14 @@ class NotFound(Exception):
 
 
 class ListFull(Exception):
+    pass
+
+
+class NotSection(Exception):
+    """Bills belong to sections, not items."""
+
+
+class BillsFull(Exception):
     pass
 
 
@@ -216,6 +227,36 @@ class FirestoreStore:
             tx.update(ref, changes)
             self._bump(tx, item["list_id"], changes)
             return item
+
+        return self._run(txn)
+
+    def add_bill(self, item_id, bill, change):
+        """Adds a bill ({url, amount}) to a section. A bill it has already stays once."""
+        def add(bills):
+            if any(b["url"] == bill["url"] for b in bills):
+                return bills
+            if len(bills) >= MAX_BILLS:
+                raise BillsFull
+            return bills + [bill]
+
+        return self._change_bills(item_id, add, change)
+
+    def remove_bill(self, item_id, url, change):
+        return self._change_bills(item_id, lambda bills: [b for b in bills if b["url"] != url],
+                                  change)
+
+    def _change_bills(self, item_id, update, change):
+        ref = self._item(item_id)
+
+        @firestore.transactional
+        def txn(tx):
+            item = self._get(ref, tx)
+            if not item.get("header"):
+                raise NotSection
+            changes = {"bills": update(item.get("bills", [])), **_change(change)}
+            tx.update(ref, changes)
+            self._bump(tx, item["list_id"], changes)
+            return item | changes
 
         return self._run(txn)
 
