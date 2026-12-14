@@ -5,11 +5,11 @@ import re
 import secrets
 import time
 from datetime import datetime, UTC
-from urllib.parse import parse_qs, urlsplit
 
 from flask import Flask, abort, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
+import bills
 from auth import AuthError, validate_init_data
 from limits import Limited, Limiter
 from store import MAX_ITEMS, BillsFull, Exists, Gone, ListFull, NotFound, NotSection
@@ -20,11 +20,6 @@ MAX_NAME = 100
 # grants access to a list, so ids must stay unguessable.
 LIST_ID = re.compile(r"[0-9a-f]{32}")
 ITEM_ID = re.compile(r"[0-9a-f]{28}")
-# Bills are the links in fiscal receipts' QR codes, from hosts whose links carry the
-# total in prc. Only these hosts: everyone with the list's link can open them.
-BILL_HOSTS = {"mapr.tax.gov.me"}  # Montenegro
-MAX_BILL_URL = 1000
-AMOUNT = re.compile(r"(\d{1,7})(?:\.(\d{1,2}))?")
 # Amounts entered by hand: in cents, with an id the client makes (so it can remove one
 # before the server answers).
 BILL_ID = re.compile(r"[0-9a-f]{16}")
@@ -93,6 +88,10 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
     @app.errorhandler(Gone)
     def gone(_):
         return jsonify(error="list was deleted"), 410
+
+    @app.errorhandler(bills.NotABill)
+    def not_a_bill(e):
+        return jsonify(error=str(e)), 400
 
     @app.errorhandler(NotSection)
     def not_section(_):
@@ -193,6 +192,33 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
             limiter.list_created(g.user_id)
         return jsonify(to_json(item)), 201
 
+    @app.post("/lists/<list_id>/bills")
+    def add_bill_section(list_id):
+        """Adds a section for a scanned bill, with the bill in it: named text, or "Bill"
+        and the bill's date if text is missing or blank."""
+        check_id(LIST_ID, list_id)
+        body = json_body()
+        url, text = body.get("url"), body.get("text", "")
+        bill = bills.params(url)
+        cents = bills.amount(bill)
+        if not isinstance(text, str):
+            abort(400, "text must be a string")
+        name = clean_text(text) if text.strip() else bills.fallback_name(bill)
+        check_new_list(list_id)
+        now = utcnow()
+        item = {
+            "id": new_item_id(now),
+            "list_id": list_id,
+            "text": name,
+            "done": False,
+            "header": True,
+            "bills": [{"url": url, "amount": cents}],
+        } | change(now)
+        limiter.reserve_writes(WRITES_PER_CHANGE)
+        if store.add_item(item):
+            limiter.list_created(g.user_id)
+        return jsonify(to_json(item)), 201
+
     @app.post("/lists/<list_id>/copy")
     def copy_list(list_id):
         """Copies the list to the new list "to", named "<name> (copy)", with all its
@@ -237,7 +263,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         check_id(ITEM_ID, item_id)
         body = json_body()
         if "url" in body and "amount" not in body and "id" not in body:
-            bill = {"url": body["url"], "amount": bill_amount(body["url"])}
+            bill = {"url": body["url"], "amount": bills.amount(bills.params(body["url"]))}
         elif set(body) == {"id", "amount"}:
             amount = body["amount"]
             if not (isinstance(amount, int) and not isinstance(amount, bool)
@@ -385,21 +411,6 @@ def clean_text(text):
     if not 1 <= len(text) <= MAX_TEXT:
         abort(400, f"text must be 1-{MAX_TEXT} characters")
     return text
-
-
-def bill_amount(url):
-    """The total in a bill's link, in cents: the prc parameter, in its query or after
-    the # (https://mapr.tax.gov.me/ic/#/verify?...&prc=13.02)."""
-    if not isinstance(url, str) or len(url) > MAX_BILL_URL:
-        abort(400, "url must be a bill link")
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in BILL_HOSTS or parts.username or parts.port:
-        abort(400, "url must be a bill link")
-    params = parse_qs(parts.query) | parse_qs(parts.fragment.partition("?")[2])
-    match = AMOUNT.fullmatch((params.get("prc") or [""])[0])
-    if not match:
-        abort(400, "bill link has no amount")
-    return int(match[1]) * 100 + int((match[2] or "").ljust(2, "0"))
 
 
 def bill_id(value):

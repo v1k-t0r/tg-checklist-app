@@ -103,11 +103,23 @@
            background: var(--text); color: var(--bg); font-size: 15px; text-align: center;
            opacity: 0; transition: opacity .3s; pointer-events: none; }
   #toast.show { opacity: .92; }
+  /* Naming a section for a scanned bill */
+  #bill-dialog { position: fixed; inset: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: center;
+                 padding: 18vh 16px 16px; background: rgb(0 0 0 / .4); }
+  #bill-form { flex-direction: column; gap: 12px; width: 100%; max-width: 400px; margin: 0; padding: 16px;
+               border-radius: 14px; background: var(--card); box-shadow: 0 8px 32px rgb(0 0 0 / .25); }
+  #bill-form h2 { margin: 0; font-size: 18px; }
+  #bill-form p { margin: 0; color: var(--hint); font-variant-numeric: tabular-nums; }
+  #bill-form input { flex: none; }
+  #bill-form .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  #bill-cancel { padding: 9px 12px; color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } li .section-name svg { transition: none; } }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
   #actions { display: flex; justify-content: space-between; margin-top: 8px; }
   #actions button { padding: 10px 4px; color: var(--danger); }
-  #actions #add-section, #actions #duplicate { color: var(--accent); }
+  #actions #add-section, #actions #duplicate, #actions #scan-section { color: var(--accent); }
+  #actions .add { display: flex; align-items: center; gap: 2px; }
+  #actions #scan-section { display: flex; padding: 10px 6px; }
   #actions button:disabled { opacity: .5; }
   #gone { text-align: center; margin: 32px 0; }
   #gone p { color: var(--hint); }
@@ -148,7 +160,10 @@
   </ul>
   <p id="empty" hidden>Nothing here yet. Add the first item.</p>
   <div id="actions" hidden>
-    <button id="add-section" type="button">Add section</button>
+    <span class="add">
+      <button id="add-section" type="button">Add section</button>
+      <button id="scan-section" type="button" aria-label="Add a section from a bill" hidden></button>
+    </span>
     <button id="duplicate" type="button">Duplicate list</button>
     <button id="delete" type="button">Delete list</button>
   </div>
@@ -165,6 +180,17 @@
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="bill-dialog" hidden>
+  <form id="bill-form" role="dialog" aria-modal="true" aria-labelledby="bill-title">
+    <h2 id="bill-title">New section from a bill</h2>
+    <p id="bill-info"></p>
+    <input id="bill-name" maxlength="100" aria-label="Section name" autocomplete="off" enterkeyhint="done">
+    <div class="buttons">
+      <button id="bill-cancel" type="button">Cancel</button>
+      <button class="primary">Add section</button>
+    </div>
+  </form>
+</div>
 <script>
   // Set these to your bot's username and the app short name from /newapp.
   const BOT = 'V1KListBot';
@@ -188,6 +214,11 @@
   let recents = [];          // the user's lists, newest first (see loadRecents)
   let billsOpen = null;      // id of the section whose bills are shown
   let entering = null;       // id of the section an amount is being typed for; polls wait for it
+  // A QR code: three finder squares and a few modules.
+  const QR_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
+    '<path fill="none" stroke="currentColor" stroke-width="1.6" d="M2.8 2.8h5v5h-5zM12.2 2.8h5v5h-5zM2.8 12.2h5v5h-5z"/>' +
+    '<path d="M4.5 4.5h1.6v1.6H4.5zM13.9 4.5h1.6v1.6h-1.6zM4.5 13.9h1.6v1.6H4.5zM11.5 11.5h2.2v2.2h-2.2zM15.8 11.5h2.2v2.2h-2.2z' +
+    'M13.7 13.7h2.1v2.1h-2.1zM11.5 15.8h2.2v2.2h-2.2zM15.8 15.8h2.2v2.2h-2.2z"/></svg>';
   // Telegram's QR scanner: Bot API 6.4+, phones only.
   const canScan = !!tg?.isVersionAtLeast?.('6.4') && ['android', 'ios'].includes(tg.platform);
 
@@ -416,11 +447,7 @@
       button.setAttribute('aria-label', `${plural(bills.length, 'bill')}, ${total} in all, in section ${item.text}`);
       button.onclick = () => { billsOpen = billsOpen === item.id ? null : item.id; render(); };
     } else {
-      // A QR code: three finder squares and a few modules.
-      button.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
-        '<path fill="none" stroke="currentColor" stroke-width="1.6" d="M2.8 2.8h5v5h-5zM12.2 2.8h5v5h-5zM2.8 12.2h5v5h-5z"/>' +
-        '<path d="M4.5 4.5h1.6v1.6H4.5zM13.9 4.5h1.6v1.6h-1.6zM4.5 13.9h1.6v1.6H4.5zM11.5 11.5h2.2v2.2h-2.2zM15.8 11.5h2.2v2.2h-2.2z' +
-        'M13.7 13.7h2.1v2.1h-2.1zM11.5 15.8h2.2v2.2h-2.2zM15.8 15.8h2.2v2.2h-2.2z"/></svg>';
+      button.innerHTML = QR_ICON;
       button.setAttribute('aria-label', 'Scan a bill for section ' + item.text);
       button.onclick = () => scanBill(item.id);
     }
@@ -524,7 +551,7 @@
 
   // Bills are the links in fiscal receipts' QR codes; the total is their prc parameter,
   // after the # (https://mapr.tax.gov.me/ic/#/verify?...&prc=13.02). The server checks
-  // them the same way (api.py bill_amount).
+  // them the same way (bills.py).
   const BILL_HOSTS = ['mapr.tax.gov.me'];
 
   function billParams(link) {
@@ -550,17 +577,52 @@
     return date && !isNaN(date) ? date.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   }
 
+  // Scans a bill into the section id, or into a new section if id is null.
   function scanBill(id) {
     try {
       tg.showScanQrPopup({ text: 'Scan the QR code on the bill' }, link => {
         const amount = billAmount(link);
         if (amount === null) toast("That QR code isn't a bill.");
-        else addBill(id, link, amount);
+        else if (id) addBill(id, link, amount);
+        else askBillName(link, amount);
         return true; // closes the scanner
       });
     } catch {
       toast("QR codes can't be scanned here.");
     }
+  }
+
+  // A new section with a scanned bill in it: a dialog asks for its name, which is
+  // "Bill" and the bill's date if left empty (as the server names it, bills.py).
+  let billToName = null;
+
+  function askBillName(url, amount) {
+    const has = items.find(i => i.bills?.some(b => b.url === url));
+    if (has) return toast(`That bill is already in “${has.text}”.`);
+    billToName = { url, amount };
+    const when = billDate(url);
+    $('bill-info').textContent = money(amount) + (when ? ' · ' + when : '');
+    const date = /^(\d{4})-(\d{2})-(\d{2})T/.exec(billParams(url)?.('crtd') || '');
+    $('bill-name').value = '';
+    $('bill-name').placeholder = date ? `Bill ${date[3]}.${date[2]}.${date[1]}` : 'Bill';
+    $('bill-dialog').hidden = false;
+    $('bill-name').focus();
+  }
+
+  function closeBillDialog() {
+    billToName = null;
+    $('bill-dialog').hidden = true;
+  }
+
+  function addBillSection() {
+    if (!billToName) return;
+    const { url, amount } = billToName;
+    const name = $('bill-name').value.trim().replace(/\s+/g, ' ');
+    const text = name || $('bill-name').placeholder;
+    closeBillDialog();
+    tg.HapticFeedback?.notificationOccurred('success');
+    mutate(() => { items = [...items, { id: 'tmp-' + newId(), text, done: false, header: true, saving: true, bills: [{ url, amount }] }]; },
+           () => api('POST', `/lists/${listId}/bills`, { url, text: name }));
   }
 
   function addBill(id, url, amount) {
@@ -1192,12 +1254,22 @@
     $('rename').onclick = startRename;
     $('delete').onclick = deleteList;
     $('add-section').onclick = () => startEdit('new');
+    $('scan-section').innerHTML = QR_ICON;
+    $('scan-section').hidden = !canScan;
+    $('scan-section').onclick = () => scanBill(null);
     $('duplicate').onclick = duplicateList;
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
     $('privacy').onclick = () => tg.openLink(location.origin + '/privacy');
     tg.BackButton?.onClick(closeLists);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLists(); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (!$('bill-dialog').hidden) closeBillDialog();
+      else closeLists();
+    });
+    $('bill-form').onsubmit = e => { e.preventDefault(); addBillSection(); };
+    $('bill-cancel').onclick = closeBillDialog;
+    $('bill-dialog').onclick = e => { if (e.target === $('bill-dialog')) closeBillDialog(); };
     $('rename-form').onsubmit = e => { e.preventDefault(); endRename(true); };
     // Tapping the field of an unnamed list starts editing too.
     $('name-input').onfocus = () => { renaming = true; };

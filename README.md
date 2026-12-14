@@ -25,7 +25,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
 - **Bills:** on a phone, tap a section's QR code button and scan the QR code on a fiscal
-  receipt (Montenegro's, `mapr.tax.gov.me`). To add an amount without a receipt, tap **+€**,
+  receipt (Montenegro's, `mapr.tax.gov.me`). Or tap the QR code button next to **Add section**
+  to scan one into a new section: name it in the dialog that opens (left empty, it's "Bill" and
+  the receipt's date) and tap **Add section**. To add an amount without a receipt, tap **+€**,
   type it (like 12.50 or 12,50) and tap **Add**. The QR code button then shows the total spent
   in that section. Tap the total to see what's in it: tap a scanned bill to open its link,
   **×** to remove a bill or an amount, or **Scan another bill**. A bill already in the section
@@ -76,6 +78,7 @@ Messages you might see:
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
+| `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
@@ -277,6 +280,7 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `GET /lists/:id[?since=version]` | | list with its name, last change and items in order, or 204 if unchanged |
 | `PATCH /lists/:id` | `{"name"}` | the list's id and name (1-100 characters); creates the list if needed |
 | `POST /lists/:id/items` | `{"text", "header"?}` | 201 and the item (a section header if `header` is true); creates the list if needed |
+| `POST /lists/:id/bills` | `{"url", "text"?}` | 201 and a new section named `text` with that scanned bill in it; "Bill DD.MM.YYYY" (the bill's date) if `text` is missing or blank; creates the list if needed |
 | `POST /lists/:id/copy` | `{"to"}` | 201 and the new list's id and name; copies the list to the new id `to`, items unchecked (409 if `to` exists) |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `POST /items/:id/bills` | `{"url"}` or `{"id", "amount"}` | 201 and the section with the bill added: a scanned bill, its `amount` (cents) read from the link's `prc`, or an amount in cents typed in, with an id of 16 hex digits the client makes; 400 if the link isn't a bill or the item isn't a section, 409 past 50 bills |

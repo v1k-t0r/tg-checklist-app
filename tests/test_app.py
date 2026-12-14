@@ -488,3 +488,24 @@ def test_bills(auth, monkeypatch):
     copy = client.post(url + "/copy", json={"to": "cd" * 16}, headers=auth)
     assert "bills" not in client.get("/lists/" + "cd" * 16, headers=auth).json["items"][0]
     assert copy.status_code == 201
+
+
+def test_bill_section(client, auth):
+    url = f"/lists/{LIST}"
+    add = lambda body: client.post(url + "/bills", json=body, headers=auth)
+    link = BILL + "13.02"
+    r = add({"url": link, "text": "  Hard diskont "})
+    assert r.status_code == 201
+    assert (r.json["text"], r.json["header"], r.json["bills"]) == ("Hard diskont", True,
+                                                                   [{"url": link, "amount": 1302}])
+    assert add({"url": BILL + "5"}).json["text"] == "Bill 12.12.2026"  # not named
+    assert add({"url": BILL + "5", "text": " "}).json["text"] == "Bill 12.12.2026"
+    assert add({"url": BILL.replace("crtd=", "x=") + "5"}).json["text"] == "Bill"
+    got = client.get(url, headers=auth).json["items"]
+    assert [(i["text"], i["bills"][0]["amount"]) for i in got] == [
+        ("Hard diskont", 1302), ("Bill 12.12.2026", 500), ("Bill 12.12.2026", 500), ("Bill", 500)]
+    for bad in ({"url": None}, {"url": BILL}, {"url": "https://evil.com/?prc=1"},
+                {"url": link, "text": 5}, {"url": link, "text": "x" * 501}):
+        assert add(bad).status_code == 400, bad
+    client.delete(url, headers=auth)
+    assert add({"url": link}).status_code == 410
