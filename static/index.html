@@ -589,19 +589,20 @@
   function follow() {
     const { li } = drag, ul = $('list');
     const h = li.offsetHeight;
-    const top = Math.max(0, Math.min(ul.clientHeight - h,
-                                     drag.y - ul.getBoundingClientRect().top - drag.grab));
-    // >= and <=: the clamp above stops the middle level with an end row's middle.
-    const mid = top + h / 2;
+    const max = ul.clientHeight - h;
+    const top = Math.max(0, Math.min(max, drag.y - ul.getBoundingClientRect().top - drag.grab));
+    // Held against an end, the row passes everything on that side: the clamp stops its
+    // middle short of a shorter end row's middle (an item is taller than a section).
+    const mid = top + h / 2, last = top >= max, first = top <= 0;
     let sib, moved = false;
     if (li.classList.contains('section')) {
       // A section passes whole sections, so it never lands among another one's items.
       // The other rows move, not li: moving it would end the pointer capture.
-      while ((sib = sectionAfter(li)) && mid >= middle(sib)) { li.before(...sib); moved = true; }
-      while ((sib = sectionBefore(li)) && mid <= middle(sib)) { li.after(...sib); moved = true; }
+      while ((sib = sectionAfter(li)) && (last || mid >= middle(sib))) { li.before(...sib); moved = true; }
+      while ((sib = sectionBefore(li)) && (first || mid <= middle(sib))) { li.after(...sib); moved = true; }
     } else {
-      while ((sib = li.nextElementSibling) && mid >= middle([sib])) { li.before(sib); moved = true; }
-      while ((sib = li.previousElementSibling) && mid <= middle([sib])) { li.after(sib); moved = true; }
+      while ((sib = li.nextElementSibling) && (last || mid >= middle([sib]))) { li.before(sib); moved = true; }
+      while ((sib = li.previousElementSibling) && (first || mid <= middle([sib]))) { li.after(sib); moved = true; }
     }
     if (moved) tg.HapticFeedback?.selectionChanged();
     li.style.transform = `translateY(${top - li.offsetTop}px)`;
