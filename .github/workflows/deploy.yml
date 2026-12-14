@@ -14,9 +14,6 @@ on:
 
 permissions: {}
 
-env:
-  VERSION: r${{ github.run_number }}-${{ github.run_attempt }}
-
 # One deploy at a time, and never cancel one halfway.
 concurrency:
   group: deploy
@@ -119,7 +116,12 @@ jobs:
     permissions:
       contents: read
       id-token: write # request the OIDC token
+    # The later jobs take the version from here: "Re-run failed jobs" runs them with a
+    # new attempt number but keeps this job's result, so they mustn't rebuild the name.
+    env:
+      VERSION: r${{ github.run_number }}-${{ github.run_attempt }}
     outputs:
+      version: ${{ steps.name.outputs.version }}
       url: ${{ steps.check.outputs.url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,6 +133,11 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # Before deploying, so cleanup can delete a version that deployed but failed its check.
+      - name: Name the version
+        id: name
+        run: echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # GET /version reports VERSION and this commit.
       - name: Deploy without traffic
@@ -173,6 +180,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Re-running this job after cleanup deleted the version would scan App Engine's
+      # 404 page and pass. After a failure, use "Re-run all jobs".
+      - name: Check the version is still there
+        env:
+          URL: ${{ needs.deploy.outputs.url }}
+        run: |
+          got=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$URL/version" || true)
+          [ "$got" = 200 ] || { echo "$URL/version: $got; was it deleted? Re-run all jobs."; exit 1; }
       - uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
           target: ${{ needs.deploy.outputs.url }}/
@@ -189,6 +204,8 @@ jobs:
     permissions:
       id-token: write # request the OIDC token
       contents: write # check out cron.yaml and VERSION; create the release
+    env:
+      VERSION: ${{ needs.deploy.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,6 +252,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       id-token: write # request the OIDC token
+    env:
+      VERSION: ${{ needs.deploy.outputs.version }}
     steps:
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
@@ -243,7 +262,9 @@ jobs:
           service_account: ${{ vars.GCP_DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
+      # Empty only if deploy failed before naming one, so before deploying anything.
       - name: Delete the new version if it was not promoted
+        if: env.VERSION != ''
         run: |
           gcloud app versions list --service=default \
             --filter="id=$VERSION AND traffic_split=0" --format='value(id)' |
