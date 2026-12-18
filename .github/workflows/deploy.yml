@@ -8,6 +8,7 @@ on:
       - CLAUDE.md
       - ".claude/**"
       - "terraform/**"
+      - "branding/**"
       - .github/workflows/codeql.yml
       - .github/workflows/dast.yml
   workflow_dispatch:

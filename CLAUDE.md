@@ -20,7 +20,7 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 
 - Pushing to `master` deploys: GitHub Actions tests, scans, deploys version `r<run>-<attempt>`,
   moves all traffic to it and deletes the other versions. Changes to README.md, CLAUDE.md,
-  `.claude/` and `terraform/` don't deploy.
+  `.claude/`, `terraform/` and `branding/` don't deploy.
 - After a push, use the `check-deploy` skill to confirm it.
 - To retry a failed deploy, use "Re-run all jobs", not "Re-run failed jobs": cleanup has
   already deleted the version, and the ZAP job now fails if it's gone.

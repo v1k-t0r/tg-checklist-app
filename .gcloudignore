@@ -13,6 +13,7 @@ ruff.toml
 .zap/
 tests/
 terraform/
+branding/
 .github/
 .idea/
 # written into the workspace by google-github-actions/auth

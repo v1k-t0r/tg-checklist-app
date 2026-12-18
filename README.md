@@ -89,6 +89,7 @@ Messages you might see:
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
 | `terraform/` | Google Cloud setup |
+| `branding/` | The bot's profile picture (`bot-icon.svg`, rendered to the 640×640 `bot-icon.png` set in BotFather), also the home-screen shortcut icon; not deployed |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote, release |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
