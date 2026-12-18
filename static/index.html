@@ -214,6 +214,7 @@
   let editing = null; // id of the section being named, or 'new'; polls wait for it too
   let collapsed = new Set(); // ids of sections collapsed on this device (see loadCollapsed)
   let recents = [];          // the user's lists, newest first (see loadRecents)
+  let recentsReady = false;  // loaded yet: until then, nothing is saved over them
   let billsOpen = null;      // id of the section whose bills are shown
   let entering = null;       // id of the section an amount is being typed for; polls wait for it
   // A QR code: three finder squares and a few modules.
@@ -1163,6 +1164,7 @@
 
   // After each load: the open list goes first, deleted lists go.
   function remember() {
+    if (!recentsReady) return; // done once they're loaded
     if (deleted) return forget(listId);
     if (!version) return; // not stored yet
     const entry = { id: listId, name: name.slice(0, 60) };
@@ -1172,7 +1174,7 @@
   }
 
   function forget(id) {
-    if (!recents.some(e => e.id === id)) return;
+    if (!recentsReady || !recents.some(e => e.id === id)) return;
     recents = recents.filter(e => e.id !== id);
     saveRecents();
   }
@@ -1287,7 +1289,14 @@
     if (!tg?.initData) return fatal('Open this app from Telegram.');
     tg.ready();
     tg.expand();
-    recents = await loadRecents();
+    // A link names the list, so it loads without waiting for My lists (up to 2 s).
+    const recentsLoaded = loadRecents().then(list => {
+      recents = list;
+      recentsReady = true;
+      remember();
+      if (!$('lists').hidden) renderLists();
+    });
+    if (!tg.initDataUnsafe.start_param) await recentsLoaded;
     listId = resolveListId();
     loadCollapsed();
     if (!listId) return fatal('This checklist link is not valid.');
