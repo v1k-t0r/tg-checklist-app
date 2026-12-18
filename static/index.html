@@ -1242,10 +1242,27 @@
     } catch {}
   }
 
-  function share() {
+  // A message from the bot with the list's name, a summary and an Open button (Bot
+  // API 8.0+); a plain link on older Telegram apps, or if the bot can't prepare one.
+  let sharing = false;
+  async function share() {
     if (BOT === 'YOUR_BOT' || APP === 'YOUR_APP') {
       tg.showAlert('Set BOT and APP in static/index.html to enable sharing.');
       return;
+    }
+    if (sharing) return;
+    if (tg.isVersionAtLeast?.('8.0')) {
+      sharing = true;
+      try {
+        const { id } = await api('POST', `/lists/${listId}/share`);
+        tg.shareMessage(id);
+        return;
+      } catch (e) {
+        if (stopped) return;
+        if (e.status === 410) { version = null; poll(); return; } // deleted meanwhile
+      } finally {
+        sharing = false;
+      }
     }
     const link = `https://t.me/${BOT}/${APP}?startapp=${listId}`;
     const text = name ? `Join my checklist “${name}”` : 'Join my checklist';

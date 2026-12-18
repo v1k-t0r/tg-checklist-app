@@ -47,8 +47,10 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 - **Rename the list:** tap its title, type a name (up to 100 characters) and press Enter.
   A name can be changed but not removed. Until a list has one, the title is a name field
   that says **Name this list to enable sharing**.
-- **Share the list:** tap **Share** and pick a chat (a list needs a name first); the message
-  includes the list's name. Everyone who opens that link sees and edits the same list.
+- **Share the list:** tap **Share** and pick a chat (a list needs a name first). The bot sends
+  a message with the list's name, a summary (items, how many are done, what was spent) and an
+  **Open list** button; it isn't updated later. Older Telegram apps send a plain link instead.
+  Everyone who opens the list from it sees and edits the same list.
   Changes appear for everyone within about 5 seconds, highlighted, with a note saying who
   made them.
 - **Unused lists:** a list nobody has changed for 12 months is deleted automatically; its link
@@ -83,6 +85,7 @@ Messages you might see:
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |
+| `bot.py` | Bot API: preparing the message Share sends |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
@@ -174,10 +177,13 @@ instance running. List versions with `gcloud app versions list` and delete old o
    and choose a **short name**.
    Set the bot's privacy policy URL to `<app_url>/privacy` in BotFather's settings for the bot.
 2. Set `BOT` (username without `@`) and `APP` (short name) at the top of the script in
-   `static/index.html`, then deploy again.
+   `static/index.html`, and `MINI_APP_LINK` (`https://t.me/<bot>/<app>`) in `app.yaml`,
+   then deploy again.
 
-The app is now at `https://t.me/<bot>/<app>`. **Share** sends
-`https://t.me/<bot>/<app>?startapp=<listId>`.
+The app is now at `https://t.me/<bot>/<app>`. **Share** has the bot prepare a message
+(`savePreparedInlineMessage`) whose button opens `https://t.me/<bot>/<app>?startapp=<listId>`,
+and sends it with `Telegram.WebApp.shareMessage`. Without `MINI_APP_LINK`, on Telegram before
+8.0, or if the bot can't prepare it, Share sends that link as plain text.
 
 ### 5. Deploy from GitHub Actions
 
@@ -293,8 +299,9 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `POST /lists/:id/items/delete` | `{"ids"}` | 204; deletes those items (a section and its items) as one change; ids not in the list are ignored |
 | `DELETE /items/:id` | | 204 |
 | `DELETE /lists/:id` | | 204; deletes all items and marks the list deleted |
+| `POST /lists/:id/share` | | `{"id"}` for `Telegram.WebApp.shareMessage`; 501 if not set up, 502 if Telegram fails |
 
-Adding to or renaming a deleted list returns 410. A deleted list is removed by a Firestore TTL
+Adding to, renaming or sharing a deleted list returns 410. A deleted list is removed by a Firestore TTL
 policy on `lists.expire_at` 15 days later.
 
 Three routes need no init data: `GET /version` (`{"version", "revision"}`: `VERSION` and the

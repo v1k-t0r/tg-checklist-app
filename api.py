@@ -11,6 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 import bills
 from auth import AuthError, validate_init_data
+from bot import BotError
 from limits import Limited, Limiter
 from store import MAX_ITEMS, BillsFull, Exists, Gone, ListFull, NotFound, NotSection
 
@@ -40,7 +41,8 @@ SECURITY_HEADERS = {
 }
 
 
-def create_app(store, bot_token, max_age=86400, limiter=None):
+def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
+    """Without a bot, Share sends a plain link (see index.html)."""
     limiter = limiter or Limiter()
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
@@ -135,6 +137,22 @@ def create_app(store, bot_token, max_age=86400, limiter=None):
         if store.rename_list(list_id, name, change()):
             limiter.list_created(g.user_id)
         return jsonify(id=list_id, name=name)
+
+    @app.post("/lists/<list_id>/share")
+    def share_list(list_id):
+        """Prepares the message Share sends; returns its id for WebApp.shareMessage."""
+        check_id(LIST_ID, list_id)
+        if not bot:
+            abort(501, "share messages are not set up")
+        info = store.list_info(list_id)
+        if info["deleted"]:
+            raise Gone
+        items = store.list_items(list_id, info["order"]) if info["version"] else []
+        try:
+            return jsonify(id=bot.prepare(g.user_id, list_id, info["name"], items))
+        except BotError as e:
+            app.logger.warning("preparing share message: %s", e)
+            abort(502, "Telegram is not responding")
 
     @app.delete("/lists/<list_id>")
     def delete_list(list_id):

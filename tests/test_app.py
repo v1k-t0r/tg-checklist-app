@@ -509,3 +509,40 @@ def test_bill_section(client, auth):
         assert add(bad).status_code == 400, bad
     client.delete(url, headers=auth)
     assert add({"url": link}).status_code == 410
+
+
+# --- share messages ---
+
+class FakeBot:
+    def __init__(self, error=None):
+        self.calls, self.error = [], error
+
+    def prepare(self, user_id, list_id, name, items):
+        if self.error:
+            raise self.error
+        self.calls.append((user_id, list_id, name, [i["text"] for i in items]))
+        return "prepared-1"
+
+
+def test_share(auth):
+    bot = FakeBot()
+    client = create_app(MemoryStore(), TOKEN, bot=bot).test_client()
+    url = f"/lists/{LIST}"
+    client.post(url + "/items", json={"text": "milk"}, headers=auth)
+    client.patch(url, json={"name": "Shop"}, headers=auth)
+    r = client.post(url + "/share", headers=auth)
+    assert (r.status_code, r.json) == (200, {"id": "prepared-1"})
+    assert bot.calls == [(42, LIST, "Shop", ["milk"])]
+    assert client.post(url + "/share").status_code == 401
+    client.delete(url, headers=auth)
+    assert client.post(url + "/share", headers=auth).status_code == 410
+
+
+def test_share_not_set_up(client, auth):
+    assert client.post(f"/lists/{LIST}/share", headers=auth).status_code == 501
+
+
+def test_share_telegram_down(auth):
+    from bot import BotError
+    client = create_app(MemoryStore(), TOKEN, bot=FakeBot(BotError(0, "timed out"))).test_client()
+    assert client.post(f"/lists/{LIST}/share", headers=auth).status_code == 502

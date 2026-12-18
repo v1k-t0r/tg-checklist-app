@@ -16,6 +16,8 @@ env_variables:
   # Don't put BOT_TOKEN itself here: this file is meant to be committed.
   BOT_TOKEN_SECRET: bot-token
   AUTH_MAX_AGE_SECONDS: "86400"
+  # Where the Open button of shared messages goes; without it Share sends a plain link.
+  MINI_APP_LINK: https://t.me/V1KListBot/checklist
 
 handlers:
   # Served by Google's static frontends, never by the instance.
@@ -28,7 +30,7 @@ handlers:
     # <script> and <style>; when they change, it prints the new ones.
     # frame-ancestors: Telegram Web shows Mini Apps in a frame.
     http_headers:
-      Content-Security-Policy: "default-src 'none'; script-src 'sha256-XhomVeDIpRzxlgs8IDqaX+Djg7PwHPaSouLg1HXgeOI=' https://telegram.org; style-src 'sha256-WuRtxnEtlBGC6wPAbnLl0N/vh+pO+sLqtIT1rpygJEU='; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
+      Content-Security-Policy: "default-src 'none'; script-src 'sha256-vB37t704BrSuhiXVUJo4Uawso7w5/8kCiuWIoEmW+Tw=' https://telegram.org; style-src 'sha256-WuRtxnEtlBGC6wPAbnLl0N/vh+pO+sLqtIT1rpygJEU='; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
       Strict-Transport-Security: max-age=31536000
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
