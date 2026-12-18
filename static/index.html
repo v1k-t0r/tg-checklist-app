@@ -135,6 +135,7 @@
   #my-lists .open.untitled { color: var(--hint); }
   #my-lists button:disabled { visibility: hidden; }
   #lists > .primary { display: block; margin: 12px auto 0; }
+  #home-screen { display: block; margin: 16px auto 0; padding: 8px; color: var(--accent); font-size: 15px; }
   #privacy { display: block; margin: 24px auto 0; color: var(--hint); font-size: 14px; }
   #version { margin: 4px 0 0; text-align: center; color: var(--hint); font-size: 12px; }
 </style>
@@ -175,6 +176,7 @@
     <h2>My lists</h2>
     <ul id="my-lists"></ul>
     <button id="add-list" class="primary" type="button">New list</button>
+    <button id="home-screen" type="button" hidden>Add to home screen</button>
     <button id="privacy" type="button">Privacy policy</button>
     <p id="version" hidden></p>
   </section>
@@ -1231,6 +1233,15 @@
     }));
   }
 
+  // A home-screen shortcut to the app (Bot API 8.0+; Telegram says where it's
+  // supported). The button shows only until the shortcut is there.
+  function checkHomeScreen() {
+    if (!tg.isVersionAtLeast?.('8.0')) return;
+    try {
+      tg.checkHomeScreenStatus(status => { $('home-screen').hidden = status !== 'missed'; });
+    } catch {}
+  }
+
   function share() {
     if (BOT === 'YOUR_BOT' || APP === 'YOUR_APP') {
       tg.showAlert('Set BOT and APP in static/index.html to enable sharing.');
@@ -1260,6 +1271,9 @@
     $('duplicate').onclick = duplicateList;
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
+    $('home-screen').onclick = () => { try { tg.addToHomeScreen(); } catch {} };
+    tg.onEvent('homeScreenAdded', () => { $('home-screen').hidden = true; toast('Added to home screen'); });
+    checkHomeScreen();
     $('privacy').onclick = () => tg.openLink(location.origin + '/privacy');
     tg.BackButton?.onClick(closeLists);
     document.addEventListener('keydown', e => {

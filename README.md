@@ -53,6 +53,9 @@ Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
   made them.
 - **Unused lists:** a list nobody has changed for 12 months is deleted automatically; its link
   then just says the list was deleted.
+- **Home screen shortcut:** **Add to home screen** in the **☰** menu puts a shortcut to the app on
+  the phone's home screen, where Telegram supports that (Android does). It opens your last
+  list. The button goes once the shortcut is there.
 - **Privacy policy and version:** at the bottom of the **☰** menu (the policy is at `/privacy`).
 
 Anyone with the link can edit the list, so share it only with people you trust. They also see
