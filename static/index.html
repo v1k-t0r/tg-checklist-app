@@ -1242,6 +1242,19 @@
     } catch {}
   }
 
+  // telegram-web-app.js refuses a share while it thinks the last one is still open,
+  // until Telegram reports how that ended, and Telegram Android sometimes never does.
+  // Then end the old one as Telegram would have, and try again.
+  function shareMessage(id) {
+    try {
+      tg.shareMessage(id);
+    } catch (e) {
+      if (e.message !== 'WebAppShareMessageOpened') throw e;
+      window.Telegram.WebView.receiveEvent('prepared_message_failed', { error: 'UNKNOWN_ERROR' });
+      tg.shareMessage(id);
+    }
+  }
+
   // A message from the bot with the list's name, a summary and an Open button (Bot
   // API 8.0+); a plain link on older Telegram apps, or if the bot can't prepare one.
   let sharing = false;
@@ -1255,7 +1268,7 @@
       sharing = true;
       try {
         const { id } = await api('POST', `/lists/${listId}/share`);
-        tg.shareMessage(id);
+        shareMessage(id);
         return;
       } catch (e) {
         if (stopped) return;
