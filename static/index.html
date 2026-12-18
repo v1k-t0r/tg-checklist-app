@@ -1140,26 +1140,36 @@
   const RECENTS = 'lists', MAX_RECENTS = 20;
   const cloud = tg?.isVersionAtLeast?.('6.9') ? tg.CloudStorage : null;
 
-  function loadRecents() {
+  // A copy is kept on the device too, so the app can start without waiting for the cloud.
+  function parseRecents(value) {
+    let list = [];
+    try { list = JSON.parse(value || '[]'); } catch {}
+    return Array.isArray(list) ? list.filter(e => /^[0-9a-f]{32}$/.test(e?.id) && typeof e.name === 'string') : [];
+  }
+
+  // The device's copy, or null if there isn't one yet.
+  function localRecents() {
+    let value = null;
+    try { value = localStorage.getItem(RECENTS); } catch {}
+    return value === null ? null : parseRecents(value);
+  }
+
+  // The cloud's list; the device's copy if the cloud fails or is slow.
+  function loadRecents(local) {
     return new Promise(resolve => {
-      const done = value => {
-        let list = [];
-        try { list = JSON.parse(value || '[]'); } catch {}
-        resolve(Array.isArray(list) ? list.filter(e => /^[0-9a-f]{32}$/.test(e?.id) && typeof e.name === 'string') : []);
-      };
-      if (!cloud) {
-        let value = null;
-        try { value = localStorage.getItem(RECENTS); } catch {}
-        return done(value);
-      }
-      setTimeout(done, 2000); // don't wait for ever on a slow client
-      try { cloud.getItem(RECENTS, (err, value) => done(err ? null : value)); } catch { done(); }
+      if (!cloud) return resolve(local || []);
+      const fallback = () => resolve(local || []);
+      setTimeout(fallback, 2000); // don't wait for ever on a slow client
+      try {
+        cloud.getItem(RECENTS, (err, value) => err ? fallback() : resolve(parseRecents(value)));
+      } catch { fallback(); }
     });
   }
 
   function saveRecents() {
     const value = JSON.stringify(recents);
-    try { cloud ? cloud.setItem(RECENTS, value) : localStorage.setItem(RECENTS, value); } catch {}
+    try { localStorage.setItem(RECENTS, value); } catch {}
+    try { cloud?.setItem(RECENTS, value); } catch {}
   }
 
   // After each load: the open list goes first, deleted lists go.
@@ -1289,14 +1299,21 @@
     if (!tg?.initData) return fatal('Open this app from Telegram.');
     tg.ready();
     tg.expand();
-    // A link names the list, so it loads without waiting for My lists (up to 2 s).
-    const recentsLoaded = loadRecents().then(list => {
+    // A link names the list; without one, the device's copy of My lists says which
+    // was open last. Either way the list loads without waiting for the cloud (up to
+    // 2 s). Only a device without a copy yet waits.
+    const local = localRecents();
+    const recentsLoaded = loadRecents(local).then(list => {
       recents = list;
       recentsReady = true;
+      try { localStorage.setItem(RECENTS, JSON.stringify(list)); } catch {}
       remember();
       if (!$('lists').hidden) renderLists();
     });
-    if (!tg.initDataUnsafe.start_param) await recentsLoaded;
+    if (!tg.initDataUnsafe.start_param) {
+      if (local) recents = local;
+      else await recentsLoaded;
+    }
     listId = resolveListId();
     loadCollapsed();
     if (!listId) return fatal('This checklist link is not valid.');
