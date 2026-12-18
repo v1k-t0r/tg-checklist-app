@@ -31,3 +31,26 @@ def test_prepare(monkeypatch):
         "message_text": "📋 <b>Tom &amp; &lt;Jerry&gt;</b>\n1 item", "parse_mode": "HTML"}
     assert result["reply_markup"] == {"inline_keyboard": [[
         {"text": "Open list", "url": f"https://t.me/bot/app?startapp={LIST}"}]]}
+
+
+def test_call_errors(monkeypatch):
+    import io
+    import urllib.error
+
+    import bot as bot_module
+    from bot import BotError
+
+    def fail(body):
+        def urlopen(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(body))
+        return urlopen
+
+    bot = Bot("123:token", "https://t.me/bot/app")
+    for body, description in ((b'{"ok":true,"result":{"id":"x"}}', ""),
+                              (b'{"ok":false,"description":"Bad Request: no"}', "Bad Request: no"),
+                              (b"<html>", "Bad Request")):
+        monkeypatch.setattr(bot_module.urllib.request, "urlopen", fail(body))
+        with pytest.raises(BotError) as e:
+            bot.call("getMe")
+        assert (e.value.code, e.value.description) == (400, description)
+        assert "token" not in str(e.value)

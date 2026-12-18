@@ -56,10 +56,12 @@ class Bot:
             with urllib.request.urlopen(req, timeout=self.timeout) as res:  # noqa: S310 (fixed https URL)
                 body = json.load(res)
         except urllib.error.HTTPError as e:
+            # An error response is only ever an error, whatever its body says.
             try:
-                body = json.load(e)
-            except ValueError:
-                raise BotError(e.code, e.reason) from None
+                description = json.load(e).get("description", "")
+            except (ValueError, AttributeError):
+                description = e.reason
+            raise BotError(e.code, description) from None
         except (urllib.error.URLError, TimeoutError) as e:
             raise BotError(0, str(getattr(e, "reason", e))) from None
         if not body.get("ok"):
