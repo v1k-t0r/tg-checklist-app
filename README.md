@@ -202,7 +202,11 @@ variables > Actions > Variables**. There is no key to store: GitHub's OIDC token
 for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
-changes) or manually; on pull requests, Dependabot's among them, it only tests and scans.
+changes) or manually; on every pull request, Dependabot's among them, it only tests and scans.
+The `master` ruleset (`.github/rulesets/master.json`; import it under **Settings > Rules >
+Rulesets > New ruleset > Import a ruleset**) lets a pull request merge only by squashing,
+once those checks and CodeQL pass, and requires signed commits. Repository admins bypass
+it, so a signed push to `master` still deploys directly.
 It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history, deploys a
 version without traffic and checks that it starts. ZAP then scans that version, in a job
 without Google Cloud credentials; any finding not accepted in `.zap/rules.tsv` stops the

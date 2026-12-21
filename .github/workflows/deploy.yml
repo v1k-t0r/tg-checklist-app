@@ -3,21 +3,6 @@ name: Deploy
 on:
   push:
     branches: [master]
-    paths-ignore: # the same list under pull_request
-      - README.md
-      - CLAUDE.md
-      - ".claude/**"
-      - "terraform/**"
-      - "branding/**"
-      - .github/dependabot.yml
-      - .github/workflows/codeql.yml
-      - .github/workflows/dast.yml
-      - .github/workflows/pins.yml
-      - ".github/scripts/**"
-  # Pull requests (Dependabot's among them) get test and scan only: the later jobs
-  # deploy, and run on master alone.
-  pull_request:
-    branches: [master]
     paths-ignore:
       - README.md
       - CLAUDE.md
@@ -29,6 +14,12 @@ on:
       - .github/workflows/dast.yml
       - .github/workflows/pins.yml
       - ".github/scripts/**"
+      - ".github/rulesets/**"
+  # Pull requests (Dependabot's among them) get test and scan only: the later jobs
+  # deploy, and run on master alone. Every pull request, whatever it changes: the
+  # master ruleset (.github/rulesets/master.json) requires both.
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions: {}
