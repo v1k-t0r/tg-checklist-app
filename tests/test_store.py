@@ -299,8 +299,16 @@ def test_concurrent_delete_counts_once(store):
 
 
 def test_transactions_hold_across_processes(store):
-    # Two stores don't share a lock, like two instances during a deploy.
+    # Two stores don't share a lock, like two instances during a deploy. They can
+    # abort each other until one, or both, runs out of attempts (a ValueError); the
+    # page then says so and the change is made again. Either way nothing is lost.
     other = FirestoreStore(store.db)
-    results = run_concurrently(lambda s: s.add_item(new_item()), [store, other])
-    assert sorted(results) == [False, True]
+    items = [new_item(), new_item()]
+    stores = [store, other]
+    results = run_concurrently(lambda i: stores[i].add_item(items[i]), range(2))
+    for i, result in enumerate(results):
+        if isinstance(result, ValueError) and "attempts" in str(result):
+            results[i] = stores[i].add_item(items[i])
+    assert sorted(results) == [False, True]  # exactly one created the list
     assert (meta(store)["version"], meta(store)["item_count"]) == (2, 2)
+    assert {i["id"] for i in store.list_items("L")} == {i["id"] for i in items}
