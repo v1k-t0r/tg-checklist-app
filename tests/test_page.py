@@ -4,8 +4,9 @@ Telegram's script is replaced by a stub (TELEGRAM_STUB) that the tests configure
 user, the list link, and how Telegram's CloudStorage answers. The page itself, its CSP
 and the API are the real ones.
 
-Skipped where Chromium can't start, except on CI. Locally, Playwright's own Chromium
-(`playwright install chromium`) or the system's chromium-browser will do.
+Skipped where no browser starts, except on CI. Playwright's own Chromium
+(`playwright install chromium-headless-shell`), else Google Chrome (CI uses the runner's),
+else the system's chromium-browser.
 """
 
 import gzip
@@ -57,13 +58,14 @@ TELEGRAM_STUB = """
 
 @pytest.fixture(scope="module")
 def browser():
-    """Playwright's Chromium, else the system's."""
+    """Playwright's Chromium, else Google Chrome, else the system's Chromium."""
     with playwright_api.sync_playwright() as p:
         system = shutil.which("chromium-browser") or shutil.which("chromium")
+        options = [{}, {"channel": "chrome"}] + ([{"executable_path": system}] if system else [])
         error = None
-        for path in (None, system) if system else (None,):
+        for option in options:
             try:
-                browser = p.chromium.launch(executable_path=path)
+                browser = p.chromium.launch(**option)
                 break
             except playwright_api.Error as e:
                 error = e

@@ -16,8 +16,8 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 - UI changes: check them in a browser against a local server, not just with tests.
 - Regression tests for speed and cost; when one fails, find what got slower before touching it:
   - `tests/test_cost.py`: Firestore reads and writes of every API call, exactly (`COSTS`).
-  - `tests/test_page.py`: the page in headless Chromium (Playwright's, else the system's
-    `chromium-browser`) with a stubbed Telegram script: startup without waiting for
+  - `tests/test_page.py`: the page in a headless browser (Playwright's Chromium, else Google
+    Chrome, as on CI, else the system's `chromium-browser`) with a stubbed Telegram script: startup without waiting for
     CloudStorage, polling, requests per change, a 200-row list's load and redraw times,
     page weight. Its budgets have room for CI's slower runners.
   - Change `COSTS` or a budget only for a change that's meant to cost more, and say so.
@@ -27,9 +27,10 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 
 ## Deploying
 
-- Pushing to `master` deploys: GitHub Actions tests, scans, deploys version `r<run>-<attempt>`,
-  moves all traffic to it and deletes the other versions. Changes to README.md, CLAUDE.md,
-  `.claude/`, `terraform/`, `branding/` and `.github/dependabot.yml` don't deploy.
+- Pushing to `master` deploys: GitHub Actions tests and scans while it deploys version
+  `r<run>-<attempt>` without traffic, then (all passed) moves all traffic to it and deletes
+  the other versions; a failed test deletes the new version instead. Changes to README.md,
+  CLAUDE.md, `.claude/`, `terraform/`, `branding/` and `.github/dependabot.yml` don't deploy.
 - Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
   the same workflow's test and scan jobs only, whatever they change; merging one deploys it.
 - The `master` ruleset (`.github/rulesets/master.json`, imported in Settings > Rules) makes

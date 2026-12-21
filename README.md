@@ -108,7 +108,7 @@ Messages you might see:
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
 | `ruff.toml` | Lint and security rules for Ruff |
 | `.zap/rules.tsv` | ZAP findings accepted on purpose, with the reasons |
-| `tests/` | Unit tests; `test_store.py` and `test_cost.py` (Firestore reads and writes per API call) need the Firestore emulator; `test_page.py` runs the page in headless Chromium |
+| `tests/` | Unit tests; `test_store.py` and `test_cost.py` (Firestore reads and writes per API call) need the Firestore emulator; `test_page.py` runs the page in a headless browser (on CI, the runner's Google Chrome) |
 
 ## Setup
 
@@ -207,12 +207,12 @@ The `master` ruleset (`.github/rulesets/master.json`; import it under **Settings
 Rulesets > New ruleset > Import a ruleset**) lets a pull request merge only by squashing,
 once those checks and CodeQL pass, and requires signed commits. Repository admins bypass
 it, so a signed push to `master` still deploys directly.
-It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history, deploys a
-version without traffic and checks that it starts. ZAP then scans that version, in a job
-without Google Cloud credentials; any finding not accepted in `.zap/rules.tsv` stops the
-release. Otherwise the run moves traffic to it, deploys `cron.yaml`,
-**deletes every other version without traffic**, and creates the GitHub release for a new
-`VERSION`. A version that wasn't promoted is deleted too.
+It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history and, at the
+same time, deploys a version without traffic and checks that it starts. ZAP then scans
+that version, in a job without Google Cloud credentials; any finding not accepted in
+`.zap/rules.tsv`, or a failed test or scan, stops the release. Otherwise the run moves
+traffic to it, deploys `cron.yaml`, **deletes every other version without traffic**, and
+creates the GitHub release for a new `VERSION`. A version that wasn't promoted is deleted too.
 
 Only `deploy.yml` on `master` of this repository can sign in. It acts as `github-deploy`:
 
@@ -287,7 +287,7 @@ which comes a week after the release and runs the tests first.
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 ruff check .                                          # lint, as CI does
-playwright install chromium-headless-shell            # for tests/test_page.py (or have chromium-browser)
+playwright install chromium-headless-shell            # for tests/test_page.py (or have Chrome or chromium-browser)
 pytest                                                # skips tests/test_store.py and test_cost.py
 FIRESTORE_EMULATOR_HOST=localhost:8081 pytest         # all, with the emulator below running
 

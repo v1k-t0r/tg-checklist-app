@@ -44,6 +44,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13" # same as app.yaml
+          # pip's downloads, keyed on the exact pins; the install still checks every hash.
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -60,8 +63,6 @@ jobs:
               --output-file="$RUNNER_TEMP/$f.txt" "$f.in"
             diff <(grep -v '^#' "$f.txt") <(grep -v '^#' "$RUNNER_TEMP/$f.txt")
           done
-      - name: Install Chromium for the page tests
-        run: playwright install --with-deps chromium-headless-shell
       - name: Lint
         run: ruff check --output-format=github .
       # The emulator jar directly: gcloud would only warn that it isn't signed in.
@@ -78,6 +79,7 @@ jobs:
             cat emulator.log
             exit 1
           fi
+          # The page tests use the runner's preinstalled Google Chrome (tests/test_page.py).
           pytest -v
 
   scan:
@@ -125,9 +127,10 @@ jobs:
           gitleaks git --no-banner --redact --exit-code 1 .
 
   # Deploy, scan and promote are separate jobs so that ZAP's container never runs
-  # next to the Google Cloud credentials.
+  # next to the Google Cloud credentials. Deploy runs alongside test and scan, as the
+  # version gets no traffic: promote waits for all of them, and if any fails, cleanup
+  # deletes the version.
   deploy:
-    needs: [test, scan]
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -216,7 +219,7 @@ jobs:
           fail_action: true
 
   promote:
-    needs: [deploy, dast]
+    needs: [test, scan, deploy, dast]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
