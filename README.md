@@ -104,7 +104,7 @@ Messages you might see:
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
 | `ruff.toml` | Lint and security rules for Ruff |
 | `.zap/rules.tsv` | ZAP findings accepted on purpose, with the reasons |
-| `tests/` | Unit tests; `test_store.py` needs the Firestore emulator |
+| `tests/` | Unit tests; `test_store.py` and `test_cost.py` (Firestore reads and writes per API call) need the Firestore emulator; `test_page.py` runs the page in headless Chromium |
 
 ## Setup
 
@@ -274,7 +274,8 @@ versions or heavy use do not.
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 ruff check .                                          # lint, as CI does
-pytest                                                # skips tests/test_store.py
+playwright install chromium-headless-shell            # for tests/test_page.py (or have chromium-browser)
+pytest                                                # skips tests/test_store.py and test_cost.py
 FIRESTORE_EMULATOR_HOST=localhost:8081 pytest         # all, with the emulator below running
 
 # Run it against the Firestore emulator (needs Java)

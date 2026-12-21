@@ -6,12 +6,19 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 ## Testing
 
 - `ruff check .` must pass (CI fails on it); rules are in `ruff.toml`.
-- `pytest` skips `tests/test_store.py`; run the full suite against the Firestore emulator:
+- `pytest` skips `tests/test_store.py` and `tests/test_cost.py`; run the full suite against the Firestore emulator:
   `FIRESTORE_EMULATOR_HOST=localhost:8081 pytest` (emulator: `gcloud emulators firestore start --host-port=localhost:8081`;
   it's the `google-cloud-cli-firestore-emulator` dnf package, as gcloud's component manager is disabled here).
 - `tests/test_app.py` uses an in-memory `MemoryStore`; keep it in step with `store.py` when the
   store changes.
 - UI changes: check them in a browser against a local server, not just with tests.
+- Regression tests for speed and cost; when one fails, find what got slower before touching it:
+  - `tests/test_cost.py`: Firestore reads and writes of every API call, exactly (`COSTS`).
+  - `tests/test_page.py`: the page in headless Chromium (Playwright's, else the system's
+    `chromium-browser`) with a stubbed Telegram script: startup without waiting for
+    CloudStorage, polling, requests per change, a 200-row list's load and redraw times,
+    page weight. Its budgets have room for CI's slower runners.
+  - Change `COSTS` or a budget only for a change that's meant to cost more, and say so.
 - Any edit to `index.html`'s inline `<script>` or `<style>` changes its CSP hash: copy the new
   hash that `tests/test_headers.py` prints into `app.yaml`. The page may load scripts only from
   itself and telegram.org, and may not use inline event handlers or `style` attributes.

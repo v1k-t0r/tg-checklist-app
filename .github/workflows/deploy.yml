@@ -38,6 +38,8 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: pip install -r requirements-dev.txt
+      - name: Install Chromium for the page tests
+        run: playwright install --with-deps chromium-headless-shell
       - name: Lint
         run: ruff check --output-format=github .
       # The emulator jar directly: gcloud would only warn that it isn't signed in.

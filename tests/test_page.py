@@ -1,0 +1,361 @@
+"""The page in headless Chromium, against the app with the in-memory store.
+
+Telegram's script is replaced by a stub (TELEGRAM_STUB) that the tests configure: the
+user, the list link, and how Telegram's CloudStorage answers. The page itself, its CSP
+and the API are the real ones.
+
+Skipped where Chromium can't start, except on CI. Locally, Playwright's own Chromium
+(`playwright install chromium`) or the system's chromium-browser will do.
+"""
+
+import gzip
+import json
+import os
+import shutil
+import threading
+import time
+from datetime import UTC, datetime
+
+import pytest
+from werkzeug.serving import make_server
+
+from api import create_app
+from test_app import LIST, TOKEN, MemoryStore, sign
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+
+OTHER_LIST = "cd" * 16
+ME = {"id": 42, "username": "me"}
+NOW = {"updated_by": 7, "updated_by_name": "@ann", "updated_at": datetime(2026, 12, 1, tzinfo=UTC)}
+
+# Window.Telegram.WebApp, as much of it as the page uses. OPTIONS is replaced.
+TELEGRAM_STUB = """
+(() => {
+  const o = OPTIONS, handlers = {};
+  const t = window.__tg = { handlers, cloudSets: [], confirms: [], opened: [],
+                            emit: e => (handlers[e] || []).forEach(f => f()) };
+  window.Telegram = { WebApp: {
+    initData: o.initData, initDataUnsafe: { user: o.user, start_param: o.startParam || undefined },
+    platform: o.platform, version: o.version, isActive: true,
+    isVersionAtLeast: v => parseFloat(v) <= parseFloat(o.version),
+    ready() {}, expand() {}, showAlert() {}, disableVerticalSwipes() {}, enableVerticalSwipes() {},
+    openLink: url => t.opened.push(url), openTelegramLink: url => t.opened.push(url),
+    onEvent: (e, f) => (handlers[e] ||= []).push(f),
+    showConfirm: (msg, cb) => { t.confirms.push(msg); cb(o.confirm); },
+    BackButton: { show() {}, hide() {}, onClick() {} },
+    HapticFeedback: { notificationOccurred() {}, impactOccurred() {}, selectionChanged() {} },
+    checkHomeScreenStatus: cb => cb('unsupported'),
+    // cloud null: Telegram never answers.
+    CloudStorage: {
+      getItem: (key, cb) => { if (o.cloud) setTimeout(() => cb(null, o.cloud[key] ?? ''), o.cloudDelay); },
+      setItem: (key, value) => { t.cloudSets.push([key, value]); },
+    },
+  } };
+})();
+"""
+
+
+@pytest.fixture(scope="module")
+def browser():
+    """Playwright's Chromium, else the system's."""
+    with playwright_api.sync_playwright() as p:
+        system = shutil.which("chromium-browser") or shutil.which("chromium")
+        error = None
+        for path in (None, system) if system else (None,):
+            try:
+                browser = p.chromium.launch(executable_path=path)
+                break
+            except playwright_api.Error as e:
+                error = e
+        else:
+            if os.environ.get("CI"):
+                raise error
+            pytest.skip(f"Chromium can't start: {str(error).splitlines()[0]}")
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def store():
+    return MemoryStore()
+
+
+@pytest.fixture
+def server(store):
+    """The app on a free port, serving the page and the API."""
+    srv = make_server("127.0.0.1", 0, create_app(store, TOKEN))
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+    thread.join()
+
+
+class App:
+    """The page in a fresh browser context, as one Telegram user sees it."""
+
+    def __init__(self, browser, url, *, start_param=LIST, cloud=None, cloud_delay=0,
+                 device_lists=None, lang="en", version="8.0", platform="android",
+                 confirm=True, clock=False):
+        user = ME | {"language_code": lang}
+        options = {"initData": sign(user=json.dumps(user)), "user": user,
+                   "startParam": start_param, "cloud": cloud, "cloudDelay": cloud_delay,
+                   "version": version, "platform": platform, "confirm": confirm}
+        self.url = url
+        self.context = browser.new_context(viewport={"width": 360, "height": 740})
+        stub = TELEGRAM_STUB.replace("OPTIONS", json.dumps(options))
+        self.context.route("https://telegram.org/js/telegram-web-app.js",
+                           lambda route, _: route.fulfill(body=stub, content_type="text/javascript"))
+        if device_lists is not None:
+            # My lists as an earlier visit left them on this device.
+            value = json.dumps(json.dumps(device_lists))
+            self.context.add_init_script(f"try {{ localStorage.getItem('lists') ?? "
+                                         f"localStorage.setItem('lists', {value}); }} catch {{}}")
+        self.page = self.context.new_page()
+        self.errors, self.requests = [], []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.page.on("console", lambda m: m.type == "error" and self.errors.append(m.text))
+        # The app's own requests, as (method, path).
+        self.page.on("request", lambda r: r.url.startswith(url + "/")
+                     and self.requests.append((r.method, r.url[len(url):])))
+        if clock:
+            self.page.clock.install()
+
+    def open(self):
+        self.started = time.monotonic()
+        self.page.goto(self.url + "/")
+        return self
+
+    def polls(self):
+        return [path for method, path in self.requests if method == "GET" and path.startswith("/lists/")]
+
+    def close(self):
+        self.context.close()
+        assert not self.errors, self.errors
+
+
+@pytest.fixture
+def app(browser, server):
+    apps = []
+
+    def make(**options):
+        apps.append(App(browser, server, **options))
+        return apps[-1]
+
+    yield make
+    for a in apps:
+        a.close()
+
+
+def add(store, list_id, text, **fields):
+    item = {"id": f"{len(store.items):028x}", "list_id": list_id, "text": text,
+            "done": False} | fields | NOW
+    store.add_item(item)
+    return item
+
+
+def until(check, timeout=5):
+    """Waits for check() to be true. (wait_for_function evaluates a string, which the
+    page's CSP refuses.)"""
+    end = time.monotonic() + timeout
+    while not check():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.05)
+
+
+def rows(page):
+    return page.locator("#list li .text").all_text_contents()
+
+
+# --- startup: the list loads without waiting for Telegram's CloudStorage ---
+# My lists come from CloudStorage, which can take seconds to answer, or never does;
+# the page waits for it at most 2 s (loadRecents). The first load must not.
+
+FAST = 1000  # ms to the list on screen, well under that 2 s
+
+
+def test_linked_list_loads_without_waiting_for_my_lists(app, store):
+    add(store, LIST, "milk")
+    page = app(start_param=LIST, cloud=None).open().page
+    page.locator("#list li .text", has_text="milk").wait_for(timeout=FAST)
+
+
+def test_last_list_loads_from_the_device_copy(app, store):
+    add(store, OTHER_LIST, "eggs")
+    page = app(start_param=None, cloud=None, device_lists=[{"id": OTHER_LIST, "name": ""}]).open().page
+    page.locator("#list li .text", has_text="eggs").wait_for(timeout=FAST)
+
+
+def test_device_copy_is_replaced_by_the_cloud_once_it_answers(app, store):
+    add(store, OTHER_LIST, "eggs")
+    cloud = {"lists": json.dumps([{"id": LIST, "name": "From the cloud"}])}
+    a = app(start_param=None, cloud=cloud, cloud_delay=500,
+            device_lists=[{"id": OTHER_LIST, "name": ""}]).open()
+    a.page.locator("#list li .text", has_text="eggs").wait_for(timeout=FAST)
+    # The open list goes first, then the cloud's.
+    saved = lambda: [e["id"] for e in json.loads(a.page.evaluate("localStorage.getItem('lists')"))]
+    until(lambda: saved() == [OTHER_LIST, LIST])
+    a.page.click("#menu")
+    assert "From the cloud" in a.page.locator("#my-lists").inner_text()
+
+
+def test_first_start_waits_for_the_cloud_at_most_2s(app):
+    a = app(start_param=None, cloud=None).open()
+    a.page.locator("#name-input").wait_for(timeout=3000)  # a new, unnamed list
+    assert a.polls()
+
+
+def test_first_start_opens_the_last_list_from_the_cloud(app, store):
+    add(store, OTHER_LIST, "eggs")
+    cloud = {"lists": json.dumps([{"id": OTHER_LIST, "name": ""}])}
+    page = app(start_param=None, cloud=cloud).open().page
+    page.locator("#list li .text", has_text="eggs").wait_for(timeout=FAST)
+
+
+# --- polling: what it costs while the page is open ---
+
+def test_unchanged_poll_asks_only_for_changes(app, store):
+    add(store, LIST, "milk")
+    a = app(clock=True).open()
+    a.page.locator("#list li .text", has_text="milk").wait_for()
+    version = store.list_version(LIST)
+    with a.page.expect_response(lambda r: f"since={version}" in r.url, timeout=5000) as poll:
+        a.page.clock.fast_forward(5000)
+    assert poll.value.status == 204
+
+
+def test_polls_pause_while_the_app_is_in_the_background(app, store):
+    add(store, LIST, "milk")
+    a = app(clock=True).open()
+    a.page.locator("#list li .text", has_text="milk").wait_for()
+    a.page.evaluate("Telegram.WebApp.isActive = false; __tg.emit('deactivated')")
+    before = len(a.polls())
+    a.page.clock.fast_forward(60_000)
+    a.page.wait_for_timeout(200)
+    assert len(a.polls()) == before
+    with a.page.expect_request(lambda r: "/lists/" in r.url):
+        a.page.evaluate("Telegram.WebApp.isActive = true; __tg.emit('activated')")
+
+
+def test_others_changes_show_up_on_the_next_poll(app, store):
+    milk = add(store, LIST, "milk")
+    a = app(clock=True).open()
+    a.page.locator("#list li .text", has_text="milk").wait_for()
+    store.patch_item(milk["id"], {"done": True} | NOW)
+    add(store, LIST, "bread")
+    a.page.clock.fast_forward(5000)
+    a.page.locator("#list li .text", has_text="bread").wait_for()
+    assert a.page.locator("#toast").inner_text() == "@ann added 1 item and checked off 1 item."
+
+
+# --- changes show at once, before the server answers ---
+
+def test_changes_show_before_the_server_answers(app, store):
+    add(store, LIST, "milk")
+    a = app()
+    held = []
+    a.page.route("**/lists/*/items", lambda route, _: held.append(route))
+    a.open()
+    a.page.locator("#list li .text", has_text="milk").wait_for()
+    a.page.fill("#text", "bread")
+    a.page.press("#text", "Enter")
+    a.page.locator("#list li .text", has_text="bread").wait_for(timeout=500)
+    assert not store.list_items(LIST)[1:]  # not saved yet
+    held[0].continue_()
+    until(lambda: len(store.list_items(LIST)) == 2)
+    assert [i["text"] for i in store.list_items(LIST)] == ["milk", "bread"]
+
+
+# --- the page's own work, with a full list ---
+# Budgets about 5x what a laptop takes, so CI's slower runners pass; a change that makes
+# the page much slower fails.
+
+def full_list(store):
+    """200 rows: 10 sections of 19 items, a third of them checked."""
+    for s in range(10):
+        add(store, LIST, f"Section {s}", header=True)
+        for i in range(19):
+            add(store, LIST, f"item {s}-{i} " + "x" * 40, done=i % 3 == 0)
+
+
+def test_full_list_loads_fast(app, store):
+    full_list(store)
+    page = app().open().page
+    page.locator("#list li").nth(199).wait_for(timeout=FAST)
+
+
+def redraw_ms(page, rows):
+    """How long render() takes with the first rows of the list: the fastest of 5 runs
+    of 10, so a busy CI runner barely moves it."""
+    return page.evaluate("""n => {
+      const all = items;
+      items = all.slice(0, n);
+      let best = Infinity;
+      for (let run = 0; run < 5; run++) {
+        const t = performance.now();
+        for (let i = 0; i < 10; i++) render();
+        best = Math.min(best, (performance.now() - t) / 10);
+      }
+      items = all;
+      render();
+      return best;
+    }""", rows)
+
+
+def test_full_list_redraws_fast(app, store):
+    full_list(store)
+    page = app().open().page
+    page.locator("#list li").nth(199).wait_for()
+    ms = redraw_ms(page, 200)
+    assert ms < 50, f"redrawing 200 rows takes {ms:.0f} ms"
+    # Drawing should grow with the rows, not faster: 4 times the rows, about 4 times
+    # the time. Whatever the machine's speed, work per row that grows with the list
+    # (16 times, at 4 times the rows) shows here.
+    ratio = ms / redraw_ms(page, 50)
+    assert ratio < 8, f"200 rows take {ratio:.1f} times as long as 50"
+
+
+# --- requests: one to start, one per change ---
+
+def writes(a):
+    return [(method, path) for method, path in a.requests if method != "GET"]
+
+
+def test_startup_makes_one_request(app, store):
+    add(store, LIST, "milk")
+    a = app(clock=True).open()
+    a.page.locator("#list li .text", has_text="milk").wait_for()
+    a.page.wait_for_timeout(300)
+    assert a.requests == [("GET", "/"), ("GET", f"/lists/{LIST}")]
+
+
+def test_each_change_is_one_request(app, store):
+    add(store, LIST, "milk")
+    a = app(clock=True).open()
+    page = a.page
+    page.locator("#list li .text", has_text="milk").wait_for()
+
+    def change(do, request):
+        before = len(writes(a))
+        do()
+        until(lambda: len(writes(a)) > before)
+        page.wait_for_timeout(200)
+        assert writes(a)[before:] == [request]
+
+    change(lambda: (page.fill("#text", "bread"), page.press("#text", "Enter")),
+           ("POST", f"/lists/{LIST}/items"))
+    milk = store.list_items(LIST)[0]["id"]
+    change(lambda: page.locator("#list li", has_text="milk").locator("input").check(),
+           ("PATCH", f"/items/{milk}"))
+    change(lambda: (page.fill("#name-input", "Shop"), page.press("#name-input", "Enter")),
+           ("PATCH", f"/lists/{LIST}"))
+    change(lambda: page.locator("#list li", has_text="milk").locator("button").last.click(),
+           ("DELETE", f"/items/{milk}"))
+
+
+def test_page_weight():
+    """What Telegram downloads on every open, compressed as App Engine serves it. Raise
+    the budget only for a change worth the extra bytes."""
+    with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), "rb") as f:
+        size = len(gzip.compress(f.read()))
+    assert size < 24_000, f"index.html is {size} bytes gzipped"
