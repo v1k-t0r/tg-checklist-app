@@ -7,6 +7,9 @@ standard, Firestore storage, and a single static `index.html`.
 
 Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 
+The app is in Russian if your Telegram is, and in English otherwise; so is the message
+**Share** sends, and a duplicate's name. The list's own names and items aren't translated.
+
 - **Start a list:** the first time you open the app without a list link it starts a new,
   empty list and asks for its name. It's saved when you name it or add the first item.
 - **My lists:** opening the app without a link reopens the last list you opened on that
@@ -88,6 +91,7 @@ Messages you might see:
 | `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |
 | `bot.py` | Bot API: preparing the message Share sends |
+| `i18n.py` | The server's English and Russian words (the page's are in `index.html`) |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
@@ -318,7 +322,9 @@ access control. Limits: 200 items per list, 500 characters per item, 100 per lis
 ### Abuse limits
 
 Bots need a real Telegram account to call the API, but one account can be scripted. The
-app answers `429` with a `Retry-After` header past these limits (`limits.py`):
+app answers `429` with a `Retry-After` header past these limits (`limits.py`), and an `error`
+message with a `reason` (`requests`, `new_lists` or `paused`) that the page words in the
+user's language:
 
 | Limit | Default | Setting in `app.yaml` `env_variables` |
 | --- | --- | --- |

@@ -32,8 +32,6 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 - Commit or push only when asked. Commits: GPG-signed, the repo's noreply email, a one-line
   subject, no body or trailers.
 - Never print the bot token. It lives in Secret Manager (`bot-token`).
-- The `share-messages` branch (editing sent share messages after a rename) is on hold: don't
-  merge it unless asked.
 - Kill only processes you started, by PID; never `pkill` by name (it can hit the user's browser).
 - Keep the UI consistent: the list name field, the Share button (disabled until the list is
   named) and the deleted-list state are deliberate; see README.md "Usage".

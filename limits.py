@@ -15,8 +15,9 @@ QUOTA_TZ = ZoneInfo("America/Los_Angeles")
 
 
 class Limited(Exception):
-    def __init__(self, message, retry_after):
+    def __init__(self, reason, message, retry_after):
         super().__init__(message)
+        self.reason = reason  # "requests", "paused" or "new_lists"
         self.message = message
         self.retry_after = max(1, math.ceil(retry_after))
 
@@ -44,7 +45,7 @@ class Limiter:
             if start != minute:
                 count = 0
             if count >= self.per_minute[kind]:
-                raise Limited("Too many requests. Try again in a minute.", 60 - now % 60)
+                raise Limited("requests", "Too many requests. Try again in a minute.", 60 - now % 60)
             self._minutes[key] = (minute, count + 1)
 
     def reserve_writes(self, n):
@@ -52,7 +53,7 @@ class Limiter:
         with self._lock:
             now = self._roll()
             if self._writes + n > self.daily_writes:
-                raise Limited("Changes are paused until tomorrow: the daily limit is reached.",
+                raise Limited("paused", "Changes are paused until tomorrow: the daily limit is reached.",
                               self._until_reset(now))
             self._writes += n
 
@@ -67,7 +68,7 @@ class Limiter:
             self._new_lists[user_id] = self._new_lists.get(user_id, 0) + 1
 
     def new_list_refused(self):
-        return Limited("Too many new lists today. Try again tomorrow.",
+        return Limited("new_lists", "Too many new lists today. Try again tomorrow.",
                        self._until_reset(self.clock()))
 
     def _roll(self):

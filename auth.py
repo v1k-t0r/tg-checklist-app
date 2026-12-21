@@ -9,6 +9,8 @@ import json
 from typing import NamedTuple
 from urllib.parse import parse_qsl
 
+import i18n
+
 CLOCK_SKEW = 300  # seconds auth_date may lie in the future
 MAX_NAME = 64     # characters of the display name kept
 
@@ -20,6 +22,7 @@ class AuthError(Exception):
 class User(NamedTuple):
     id: int
     name: str  # "@username", or the first name for users without one
+    lang: str  # "en" or "ru" (i18n.language)
 
 
 def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float) -> User:
@@ -52,7 +55,7 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int, now: float)
         raise AuthError("stale init data")
     if type(user_id) is not int:
         raise AuthError("invalid init data")
-    return User(user_id, display_name(user))
+    return User(user_id, display_name(user), i18n.language(user.get("language_code")))
 
 
 def display_name(user):

@@ -1,7 +1,7 @@
 """Telegram Bot API: the message Share sends.
 
 Share asks the bot to prepare a message (savePreparedInlineMessage) with the list's
-name, a summary and an Open button, and the Mini App hands its id to
+name, a summary and an Open button, in the sharer's language (i18n.py), and the Mini App hands its id to
 Telegram.WebApp.shareMessage. The message isn't edited afterwards.
 """
 
@@ -9,6 +9,8 @@ import html
 import json
 import urllib.error
 import urllib.request
+
+import i18n
 
 
 class BotError(Exception):
@@ -18,24 +20,17 @@ class BotError(Exception):
         self.description = description
 
 
-def money(cents):
-    return f"€{cents / 100:.2f}"  # Montenegro's bills are in euros
-
-
-def plural(n, word):
-    return f"{n} {word}" if n == 1 else f"{n} {word}s"
-
-
-def summary(items):
+def summary(items, lang="en"):
     """'12 items · 5 done · €200.50 spent', leaving out what's zero."""
+    text = i18n.TEXT[lang]
     tasks = [i for i in items if not i.get("header")]
     done = sum(1 for i in tasks if i.get("done"))
     spent = sum(b["amount"] for i in items for b in i.get("bills", ()))
-    parts = [plural(len(tasks), "item") if tasks else "No items yet"]
+    parts = [i18n.items(len(tasks), lang) if tasks else text["no_items"]]
     if done:
-        parts.append(f"{done} done")
+        parts.append(text["done"].format(done))
     if spent:
-        parts.append(f"{money(spent)} spent")
+        parts.append(text["spent"].format(i18n.money(spent, lang)))
     return " · ".join(parts)
 
 
@@ -68,11 +63,11 @@ class Bot:
             raise BotError(body.get("error_code", 0), body.get("description", ""))
         return body["result"]
 
-    def prepare(self, user_id, list_id, name, items):
-        """Returns the id for Telegram.WebApp.shareMessage."""
-        name = name or "Checklist"
-        about = summary(items)
-        button = {"text": "Open list", "url": f"{self.app_link}?startapp={list_id}"}
+    def prepare(self, user_id, list_id, name, items, lang="en"):
+        """Returns the id for Telegram.WebApp.shareMessage; lang is the sharer's."""
+        name = name or i18n.TEXT[lang]["untitled"]
+        about = summary(items, lang)
+        button = {"text": i18n.TEXT[lang]["open"], "url": f"{self.app_link}?startapp={list_id}"}
         result = self.call(
             "savePreparedInlineMessage",
             user_id=user_id,

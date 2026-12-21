@@ -98,6 +98,7 @@ def test_api_rate_limit(setup):
     assert [post().status_code for _ in range(4)] == [201, 201, 201, 429]
     r = post()
     assert r.headers["Retry-After"] and "Too many requests" in r.json["error"]
+    assert r.json["reason"] == "requests"
     assert client.get(f"/lists/{LIST}", headers=headers()).status_code == 200
     assert client.post(f"/lists/{LIST}/items", json={"text": "x"},
                        headers=headers(7)).status_code == 201
@@ -111,6 +112,7 @@ def test_api_new_lists(setup):
     clock.now += 60
     r = client.post(f"/lists/{other_list(3)}/items", json={"text": "x"}, headers=headers())
     assert r.status_code == 429 and "new lists" in r.json["error"]
+    assert r.json["reason"] == "new_lists"
     assert post(other_list(1)) == 201  # existing lists still work
     clock.now += 60
     rename = lambda list_id: client.patch(f"/lists/{list_id}", json={"name": "n"},
@@ -129,7 +131,7 @@ def test_api_daily_writes(setup):
         r = client.post(f"/lists/{LIST}/items", json={"text": "x"}, headers=headers(1000 + i))
         statuses.append(r.status_code)
     assert statuses == [201] * 50 + [429] * 2  # 100 writes / 2 per change
-    assert "paused until tomorrow" in r.json["error"]
+    assert "paused until tomorrow" in r.json["error"] and r.json["reason"] == "paused"
     item = client.get(f"/lists/{LIST}", headers=headers()).json["items"][0]
     assert client.delete(f"/items/{item['id']}", headers=headers()).status_code == 429
     clock.now = BEFORE_MIDNIGHT + 61

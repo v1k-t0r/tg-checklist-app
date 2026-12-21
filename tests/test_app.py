@@ -183,7 +183,7 @@ def check(init_data, now=None):
 
 
 def test_valid():
-    assert check(sign()) == (42, "")
+    assert check(sign()) == (42, "", "en")
 
 
 @pytest.mark.parametrize("user,name", [
@@ -193,7 +193,14 @@ def test_valid():
     ({"id": 1, "username": 5, "first_name": None}, ""),
 ])
 def test_user_name(user, name):
-    assert check(sign(user=json.dumps(user))) == (1, name)
+    assert check(sign(user=json.dumps(user))) == (1, name, "en")
+
+
+@pytest.mark.parametrize("code,lang", [
+    ("ru", "ru"), ("RU-ru", "ru"), ("en", "en"), ("uk", "en"), ("rus", "en"), (None, "en"), (5, "en"),
+])
+def test_user_language(code, lang):
+    assert check(sign(user=json.dumps({"id": 1, "language_code": code}))).lang == lang
 
 
 @pytest.mark.parametrize("bad", [
@@ -298,6 +305,8 @@ def test_copy_name():
     assert api.copy_name("") == ""
     assert api.copy_name("Trip") == "Trip (copy)"
     assert api.copy_name("x" * 100) == "x" * 93 + " (copy)"
+    assert api.copy_name("Поход", "ru") == "Поход (копия)"
+    assert api.copy_name("x" * 100, "ru") == "x" * 92 + " (копия)"
 
 
 def test_copy_counts_as_new_list(auth):
@@ -517,10 +526,10 @@ class FakeBot:
     def __init__(self, error=None):
         self.calls, self.error = [], error
 
-    def prepare(self, user_id, list_id, name, items):
+    def prepare(self, user_id, list_id, name, items, lang):
         if self.error:
             raise self.error
-        self.calls.append((user_id, list_id, name, [i["text"] for i in items]))
+        self.calls.append((user_id, list_id, name, [i["text"] for i in items], lang))
         return "prepared-1"
 
 
@@ -532,7 +541,10 @@ def test_share(auth):
     client.patch(url, json={"name": "Shop"}, headers=auth)
     r = client.post(url + "/share", headers=auth)
     assert (r.status_code, r.json) == (200, {"id": "prepared-1"})
-    assert bot.calls == [(42, LIST, "Shop", ["milk"])]
+    assert bot.calls == [(42, LIST, "Shop", ["milk"], "en")]
+    ru = {"Authorization": "tma " + sign(user=json.dumps({"id": 42, "language_code": "ru"}))}
+    client.post(url + "/share", headers=ru)
+    assert bot.calls[-1][-1] == "ru"
     assert client.post(url + "/share").status_code == 401
     client.delete(url, headers=auth)
     assert client.post(url + "/share", headers=auth).status_code == 410

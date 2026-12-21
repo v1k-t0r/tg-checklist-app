@@ -17,6 +17,20 @@ def test_summary(items, text):
     assert summary(items) == text
 
 
+@pytest.mark.parametrize("items,text", [
+    ([], "Пока пусто"),
+    ([{"text": "a"}], "1 пункт"),
+    ([{"text": "a", "done": True}, {"text": "b"}], "2 пункта · выполнено 1"),
+    ([{"text": "a"}] * 5, "5 пунктов"),
+    ([{"text": "a"}] * 11, "11 пунктов"),
+    ([{"text": "a"}] * 21, "21 пункт"),
+    ([{"text": "Shop", "header": True, "bills": [{"amount": 1250}, {"amount": 50}]},
+      {"text": "a", "done": True}], "1 пункт · выполнено 1 · потрачено 13,00 €"),
+])
+def test_summary_ru(items, text):
+    assert summary(items, "ru") == text
+
+
 def test_prepare(monkeypatch):
     bot = Bot("123:token", "https://t.me/bot/app")
     calls = []
@@ -31,6 +45,16 @@ def test_prepare(monkeypatch):
         "message_text": "📋 <b>Tom &amp; &lt;Jerry&gt;</b>\n1 item", "parse_mode": "HTML"}
     assert result["reply_markup"] == {"inline_keyboard": [[
         {"text": "Open list", "url": f"https://t.me/bot/app?startapp={LIST}"}]]}
+
+
+def test_prepare_ru(monkeypatch):
+    bot = Bot("123:token", "https://t.me/bot/app")
+    calls = []
+    monkeypatch.setattr(bot, "call", lambda method, **p: calls.append(p) or {"id": "x"})
+    bot.prepare(42, LIST, "", [], "ru")
+    result = calls[0]["result"]
+    assert result["input_message_content"]["message_text"] == "📋 <b>Список</b>\nПока пусто"
+    assert result["reply_markup"]["inline_keyboard"][0][0]["text"] == "Открыть список"
 
 
 def test_call_errors(monkeypatch):

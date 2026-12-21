@@ -143,53 +143,53 @@
 <body>
 <main>
   <header>
-    <button id="menu" type="button" aria-label="My lists"><svg width="20" height="20" viewBox="0 0 20 20" fill="none"
+    <button id="menu" type="button" aria-label="My lists" data-t-label="myLists"><svg width="20" height="20" viewBox="0 0 20 20" fill="none"
       stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
-    <h1 id="title"><button id="rename" type="button" aria-label="Rename list"><span id="name">Checklist</span><span class="pencil" aria-hidden="true">✎</span></button></h1>
+    <h1 id="title"><button id="rename" type="button" aria-label="Rename list" data-t-label="renameList"><span id="name">Checklist</span><span class="pencil" aria-hidden="true">✎</span></button></h1>
     <form id="rename-form" hidden>
-      <input id="name-input" maxlength="100" placeholder="Name this list to enable sharing" aria-label="List name" autocomplete="off" enterkeyhint="done">
+      <input id="name-input" maxlength="100" placeholder="Name this list to enable sharing" aria-label="List name" data-t-placeholder="nameToShare" data-t-label="listName" autocomplete="off" enterkeyhint="done">
     </form>
-    <button id="share" class="primary" type="button">Share</button>
+    <button id="share" class="primary" type="button" data-t="share">Share</button>
   </header>
   <form id="form">
-    <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" autocomplete="off" enterkeyhint="done">
-    <button class="primary">Add</button>
+    <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" data-t-placeholder="addItem" data-t-label="newItem" autocomplete="off" enterkeyhint="done">
+    <button class="primary" data-t="add">Add</button>
   </form>
   <p id="status" role="status" hidden></p>
   <ul id="list" aria-busy="true">
     <li><div class="bone"></div></li><li><div class="bone"></div></li><li><div class="bone"></div></li>
   </ul>
-  <p id="empty" hidden>Nothing here yet. Add the first item.</p>
+  <p id="empty" hidden data-t="empty">Nothing here yet. Add the first item.</p>
   <div id="actions" hidden>
     <span class="add">
-      <button id="add-section" type="button">Add section</button>
-      <button id="scan-section" type="button" aria-label="Add a section from a bill" hidden></button>
+      <button id="add-section" type="button" data-t="newSection">Add section</button>
+      <button id="scan-section" type="button" aria-label="Add a section from a bill" data-t-label="sectionFromBill" hidden></button>
     </span>
-    <button id="duplicate" type="button">Duplicate list</button>
-    <button id="delete" type="button">Delete list</button>
+    <button id="duplicate" type="button" data-t="duplicate">Duplicate list</button>
+    <button id="delete" type="button" data-t="deleteList">Delete list</button>
   </div>
   <section id="gone" hidden>
     <p id="gone-text">This list was deleted.</p>
-    <button id="new-list" class="primary" type="button">Start a new list</button>
+    <button id="new-list" class="primary" type="button" data-t="startNew">Start a new list</button>
   </section>
   <section id="lists" hidden>
-    <h2>My lists</h2>
+    <h2 data-t="myLists">My lists</h2>
     <ul id="my-lists"></ul>
-    <button id="add-list" class="primary" type="button">New list</button>
-    <button id="home-screen" type="button" hidden>Add to home screen</button>
-    <button id="privacy" type="button">Privacy policy</button>
+    <button id="add-list" class="primary" type="button" data-t="newList">New list</button>
+    <button id="home-screen" type="button" data-t="homeScreen" hidden>Add to home screen</button>
+    <button id="privacy" type="button" data-t="privacy">Privacy policy</button>
     <p id="version" hidden></p>
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="bill-dialog" hidden>
   <form id="bill-form" role="dialog" aria-modal="true" aria-labelledby="bill-title">
-    <h2 id="bill-title">New section from a bill</h2>
+    <h2 id="bill-title" data-t="billTitle">New section from a bill</h2>
     <p id="bill-info"></p>
-    <input id="bill-name" maxlength="100" aria-label="Section name" autocomplete="off" enterkeyhint="done">
+    <input id="bill-name" maxlength="100" aria-label="Section name" data-t-label="sectionName" autocomplete="off" enterkeyhint="done">
     <div class="buttons">
-      <button id="bill-cancel" type="button">Cancel</button>
-      <button class="primary">Add section</button>
+      <button id="bill-cancel" type="button" data-t="cancel">Cancel</button>
+      <button class="primary" data-t="addSection">Add section</button>
     </div>
   </form>
 </div>
@@ -224,6 +224,203 @@
     'M13.7 13.7h2.1v2.1h-2.1zM11.5 15.8h2.2v2.2h-2.2zM15.8 15.8h2.2v2.2h-2.2z"/></svg>';
   // Telegram's QR scanner: Bot API 6.4+, phones only.
   const canScan = !!tg?.isVersionAtLeast?.('6.4') && ['android', 'ios'].includes(tg.platform);
+
+  // The page speaks Russian to users whose Telegram is in Russian, else English. The
+  // server words the shared message the same way (i18n.py).
+  const LANG = /^ru(-|$)/i.test(tg?.initDataUnsafe?.user?.language_code || navigator.language || '') ? 'ru' : 'en';
+  const pluralRules = new Intl.PluralRules(LANG);
+  // "3 items": nouns has a form for each plural category of the language.
+  const plural = (n, noun) => { const f = T.nouns[noun]; return `${n} ${f[pluralRules.select(n)] ?? f.other ?? f.many}`; };
+  const one = n => pluralRules.select(n) === 'one';
+  const euros = new Intl.NumberFormat(LANG, { style: 'currency', currency: 'EUR' });
+  const STRINGS = {
+    en: {
+      nouns: { item: { one: 'item', other: 'items' }, section: { one: 'section', other: 'sections' },
+               bill: { one: 'bill', other: 'bills' } },
+      and: list => list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list.at(-1) : list[0],
+      untitled: 'Checklist',
+      myLists: 'My lists',
+      renameList: 'Rename list',
+      nameToShare: 'Name this list to enable sharing',
+      shareNeedsName: 'Name the list to share it',
+      listName: 'List name',
+      share: 'Share',
+      addItem: 'Add an item',
+      newItem: 'New item',
+      add: 'Add',
+      empty: 'Nothing here yet. Add the first item.',
+      addSection: 'Add section',
+      newSection: 'Add section',
+      sectionFromBill: 'Add a section from a bill',
+      duplicate: 'Duplicate list',
+      deleteList: 'Delete list',
+      startNew: 'Start a new list',
+      newList: 'New list',
+      homeScreen: 'Add to home screen',
+      addedHomeScreen: 'Added to home screen',
+      privacy: 'Privacy policy',
+      billTitle: 'New section from a bill',
+      sectionName: 'Section name',
+      cancel: 'Cancel',
+      deleted: 'This list was deleted.',
+      deletedBy: who => `${who} deleted this list.`,
+      expired: 'Your session has expired. Close and reopen the app.',
+      notTelegram: 'Open this app from Telegram.',
+      badLink: 'This checklist link is not valid.',
+      move: text => `Move ${text} (use the up and down arrows)`,
+      deleteItem: text => `Delete item ${text}`,
+      deleteSection: text => `Delete section ${text}`,
+      deleteSectionWith: (text, what) => `Delete section “${text}” and its ${T.and(what)}?`,
+      expand: text => `Expand section ${text}`,
+      collapse: text => `Collapse section ${text}`,
+      renameSection: text => `Rename section ${text}`,
+      addAmountTo: text => `Add an amount to section ${text}`,
+      billsTotal: (n, total, text) => `${plural(n, 'bill')}, ${total} in all, in section ${text}`,
+      scanFor: text => `Scan a bill for section ${text}`,
+      byHand: 'entered by hand',
+      openBill: amount => `Open the ${amount} bill`,
+      removeBill: amount => `Remove ${amount}`,
+      scanAnother: 'Scan another bill',
+      amount: 'Amount, €',
+      amountLabel: 'Amount spent, in euros',
+      badAmount: 'Enter an amount, like 12.50.',
+      scanPrompt: 'Scan the QR code on the bill',
+      notABill: "That QR code isn't a bill.",
+      cantScan: "QR codes can't be scanned here.",
+      billIn: text => `That bill is already in “${text}”.`,
+      billHere: 'That bill is already in this section.',
+      billName: date => date ? 'Bill ' + date : 'Bill',
+      sectionGone: 'That section was deleted.',
+      billsFull: 'A section can have up to 50 bills.',
+      full: 'This list is full.',
+      saveFailed: "Couldn't save that change.",
+      offline: "Can't reach the server. Retrying…",
+      requests: 'Too many requests. Try again in a minute.',
+      paused: 'Changes are paused until tomorrow: the daily limit is reached.',
+      new_lists: 'Too many new lists today. Try again tomorrow.',
+      confirmDelete: 'Delete this list for everyone with the link? This cannot be undone.',
+      copied: 'Copied, with all items unchecked.',
+      copyFailed: "Couldn't copy the list.",
+      untitledList: 'Untitled list',
+      forget: label => `Remove ${label || 'untitled list'} from my lists`,
+      join: name => name ? `Join my checklist “${name}”` : 'Join my checklist',
+      // Someone else's changes, as one sentence: "@ann added 2 items and reordered the list."
+      changes: {
+        added: n => 'added ' + plural(n, 'item'),
+        checked: n => 'checked off ' + plural(n, 'item'),
+        unchecked: n => 'unchecked ' + plural(n, 'item'),
+        edited: n => 'edited ' + plural(n, 'item'),
+        addedSections: n => 'added ' + plural(n, 'section'),
+        renamedSections: n => 'renamed ' + plural(n, 'section'),
+        addedBills: n => 'added ' + plural(n, 'bill'),
+        removedBills: n => 'removed ' + plural(n, 'bill'),
+        removed: n => 'removed ' + plural(n, 'item'),
+        moved: () => 'reordered the list',
+        renamed: name => `renamed the list to “${name}”`,
+      },
+      changed: (names, parts) => (!names.length ? 'Someone' : names.length === 1 ? names[0] : names[0] + ' and others') +
+        ' ' + T.and(parts) + '.',
+    },
+    ru: {
+      nouns: { item: { one: 'пункт', few: 'пункта', many: 'пунктов' },
+               itemOf: { one: 'пункта', few: 'пунктов', many: 'пунктов' },
+               section: { one: 'раздел', few: 'раздела', many: 'разделов' },
+               bill: { one: 'чек', few: 'чека', many: 'чеков' } },
+      and: list => list.length > 1 ? list.slice(0, -1).join(', ') + ' и ' + list.at(-1) : list[0],
+      untitled: 'Список',
+      myLists: 'Мои списки',
+      renameList: 'Переименовать список',
+      nameToShare: 'Назовите список, чтобы им поделиться',
+      shareNeedsName: 'Назовите список, чтобы им поделиться',
+      listName: 'Название списка',
+      share: 'Поделиться',
+      addItem: 'Добавить пункт',
+      newItem: 'Новый пункт',
+      add: 'Добавить',
+      empty: 'Здесь пока пусто. Добавьте первый пункт.',
+      addSection: 'Добавить раздел',
+      newSection: 'Новый раздел', // the shorter words keep the actions on one line
+      sectionFromBill: 'Добавить раздел по чеку',
+      duplicate: 'Копировать',
+      deleteList: 'Удалить',
+      startNew: 'Создать новый список',
+      newList: 'Новый список',
+      homeScreen: 'Добавить на главный экран',
+      addedHomeScreen: 'Добавлено на главный экран',
+      privacy: 'Политика конфиденциальности',
+      billTitle: 'Новый раздел по чеку',
+      sectionName: 'Название раздела',
+      cancel: 'Отмена',
+      deleted: 'Этот список удалён.',
+      deletedBy: who => `Этот список удалён пользователем ${who}.`,
+      expired: 'Сессия истекла. Закройте приложение и откройте его снова.',
+      notTelegram: 'Откройте это приложение в Telegram.',
+      badLink: 'Ссылка на список недействительна.',
+      move: text => `Переместить «${text}» (стрелками вверх и вниз)`,
+      deleteItem: text => `Удалить пункт «${text}»`,
+      deleteSection: text => `Удалить раздел «${text}»`,
+      deleteSectionWith: (text, what) => `Удалить раздел «${text}» и всё, что в нём: ${what.join(', ')}?`,
+      expand: text => `Развернуть раздел «${text}»`,
+      collapse: text => `Свернуть раздел «${text}»`,
+      renameSection: text => `Переименовать раздел «${text}»`,
+      addAmountTo: text => `Добавить сумму в раздел «${text}»`,
+      billsTotal: (n, total, text) => `${plural(n, 'bill')}, всего ${total}, раздел «${text}»`,
+      scanFor: text => `Сканировать чек для раздела «${text}»`,
+      byHand: 'введено вручную',
+      openBill: amount => `Открыть чек на ${amount}`,
+      removeBill: amount => `Удалить ${amount}`,
+      scanAnother: 'Сканировать ещё чек',
+      amount: 'Сумма, €',
+      amountLabel: 'Потраченная сумма в евро',
+      badAmount: 'Введите сумму, например 12,50.',
+      scanPrompt: 'Отсканируйте QR-код на чеке',
+      notABill: 'Этот QR-код — не чек.',
+      cantScan: 'Здесь нельзя сканировать QR-коды.',
+      billIn: text => `Этот чек уже есть в разделе «${text}».`,
+      billHere: 'Этот чек уже есть в разделе.',
+      billName: date => date ? 'Чек ' + date : 'Чек',
+      sectionGone: 'Этот раздел удалён.',
+      billsFull: 'В разделе может быть не больше 50 чеков.',
+      full: 'Список заполнен.',
+      saveFailed: 'Не удалось сохранить изменение.',
+      offline: 'Нет связи с сервером. Повторяем попытку…',
+      requests: 'Слишком много запросов. Попробуйте через минуту.',
+      paused: 'Изменения приостановлены до завтра: дневной лимит исчерпан.',
+      new_lists: 'Слишком много новых списков за сегодня. Попробуйте завтра.',
+      confirmDelete: 'Удалить этот список для всех, у кого есть ссылка? Это нельзя отменить.',
+      copied: 'Копия создана, все отметки сняты.',
+      copyFailed: 'Не удалось скопировать список.',
+      untitledList: 'Без названия',
+      forget: label => `Убрать ${label ? `«${label}»` : 'список без названия'} из моих списков`,
+      join: name => name ? `Присоединяйтесь к моему списку «${name}»` : 'Присоединяйтесь к моему списку',
+      // Without gendered verbs: "@ann: добавлено 2 пункта и изменён порядок."
+      changes: {
+        added: n => (one(n) ? 'добавлен ' : 'добавлено ') + plural(n, 'item'),
+        checked: n => (one(n) ? 'отмечен ' : 'отмечено ') + plural(n, 'item'),
+        unchecked: n => 'снята отметка с ' + plural(n, 'itemOf'),
+        edited: n => (one(n) ? 'изменён ' : 'изменено ') + plural(n, 'item'),
+        addedSections: n => (one(n) ? 'добавлен ' : 'добавлено ') + plural(n, 'section'),
+        renamedSections: n => (one(n) ? 'переименован ' : 'переименовано ') + plural(n, 'section'),
+        addedBills: n => (one(n) ? 'добавлен ' : 'добавлено ') + plural(n, 'bill'),
+        removedBills: n => (one(n) ? 'удалён ' : 'удалено ') + plural(n, 'bill'),
+        removed: n => (one(n) ? 'удалён ' : 'удалено ') + plural(n, 'item'),
+        moved: () => 'изменён порядок',
+        renamed: name => `список переименован в «${name}»`,
+      },
+      changed: (names, parts) => {
+        const text = T.and(parts) + '.';
+        if (!names.length) return text[0].toUpperCase() + text.slice(1);
+        return (names.length === 1 ? names[0] : names[0] + ' и другие') + ': ' + text;
+      },
+    },
+  };
+  const T = STRINGS[LANG];
+
+  // The page's own words; its HTML has the English ones.
+  document.documentElement.lang = LANG;
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = T[el.dataset.t];
+  for (const el of document.querySelectorAll('[data-t-label]')) el.setAttribute('aria-label', T[el.dataset.tLabel]);
+  for (const el of document.querySelectorAll('[data-t-placeholder]')) el.placeholder = T[el.dataset.tPlaceholder];
 
   function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -263,14 +460,14 @@
     if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      if (res.status === 401) fatal('Your session has expired. Close and reopen the app.');
-      throw Object.assign(new Error(data.error || 'request failed'), { status: res.status });
+      if (res.status === 401) fatal(T.expired);
+      throw Object.assign(new Error(T[data.reason] || data.error || 'request failed'), { status: res.status });
     }
     return data;
   }
 
   function render() {
-    $('name').textContent = document.title = name || 'Checklist';
+    $('name').textContent = document.title = name || T.untitled;
     const ul = $('list');
     ul.removeAttribute('aria-busy');
     // Redrawing the rows would drop keyboard focus: put it back on the same control.
@@ -300,9 +497,9 @@
     showHeader();
     // Shared messages carry the name, so a list needs one before it's shared.
     $('share').disabled = !name;
-    $('share').title = name ? '' : 'Name the list to share it';
+    $('share').title = name ? '' : T.shareNeedsName;
     $('gone').hidden = !deleted;
-    $('gone-text').textContent = deletedBy ? `${deletedBy} deleted this list.` : 'This list was deleted.';
+    $('gone-text').textContent = deletedBy ? T.deletedBy(deletedBy) : T.deleted;
     // Only lists that exist on the server can be deleted.
     $('actions').hidden = deleted || !(version > 0 || items.length);
     fresh.clear();
@@ -315,7 +512,7 @@
     grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">' +
       [3, 8, 13].map(y => `<circle cx="2" cy="${y}" r="1.5"/><circle cx="8" cy="${y}" r="1.5"/>`).join('') + '</svg>';
     grip.disabled = !!item.saving;
-    grip.setAttribute('aria-label', 'Move ' + item.text + ' (use the up and down arrows)');
+    grip.setAttribute('aria-label', T.move(item.text));
     grip.onpointerdown = e => startDrag(e, li);
     grip.onkeydown = e => {
       const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
@@ -337,12 +534,12 @@
     return grip;
   }
 
-  function deleteButton(item, what) {
+  function deleteButton(item) {
     const del = document.createElement('button');
     del.type = 'button';
     del.textContent = '×';
     del.disabled = !!item.saving;
-    del.setAttribute('aria-label', `Delete ${what} ${item.text}`);
+    del.setAttribute('aria-label', (item.header ? T.deleteSection : T.deleteItem)(item.text));
     // While the section is being renamed, pressing × mustn't blur the field: that
     // would redraw the row and lose the click.
     del.onpointerdown = del.onmousedown = e => { if (editing === item.id) e.preventDefault(); };
@@ -350,8 +547,8 @@
       if (editing === item.id) { editing = null; render(); poll(); }
       // A section goes with its items, so one with items asks first.
       const n = item.header ? block(item.id).length - 1 : 0, b = item.bills?.length || 0;
-      const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean).join(' and ');
-      if (what) confirmThen(`Delete section “${item.text}” and its ${what}?`, () => remove(item));
+      const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean);
+      if (what.length) confirmThen(T.deleteSectionWith(item.text, what), () => remove(item));
       else remove(item);
     };
     return del;
@@ -368,10 +565,10 @@
       input.className = 'section-input';
       input.value = item.text;
       input.maxLength = 100;
-      input.placeholder = 'Section name';
+      input.placeholder = T.sectionName;
       input.autocomplete = 'off';
       input.enterKeyHint = item.id === 'new' ? 'next' : 'done';
-      input.setAttribute('aria-label', 'Section name');
+      input.setAttribute('aria-label', T.sectionName);
       input.onkeydown = e => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -384,7 +581,7 @@
       input.onblur = () => endEdit(true);
       if (item.id === 'new') grip.disabled = true;
       li.append(grip, input);
-      if (item.id !== 'new') li.append(deleteButton(item, 'section'));
+      if (item.id !== 'new') li.append(deleteButton(item));
       return li;
     }
     // Tapping the name collapses or expands the section; the pencil renames it.
@@ -399,14 +596,14 @@
     text.textContent = item.text;
     label.append(text);
     label.setAttribute('aria-expanded', String(!shut));
-    label.setAttribute('aria-label', (shut ? 'Expand' : 'Collapse') + ' section ' + item.text);
+    label.setAttribute('aria-label', (shut ? T.expand : T.collapse)(item.text));
     label.onclick = () => setCollapsed(item.id, !shut);
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.className = 'edit';
     edit.textContent = '✎';
     edit.disabled = !!item.saving;
-    edit.setAttribute('aria-label', 'Rename section ' + item.text);
+    edit.setAttribute('aria-label', T.renameSection(item.text));
     edit.onclick = () => startEdit(item.id);
     const n = block(item.id).length - 1;
     if (shut && n) {
@@ -423,9 +620,9 @@
     add.className = 'add-amount';
     add.textContent = '+€';
     add.disabled = !!item.saving;
-    add.setAttribute('aria-label', 'Add an amount to section ' + item.text);
+    add.setAttribute('aria-label', T.addAmountTo(item.text));
     add.onclick = () => startEnter(item.id);
-    li.append(add, deleteButton(item, 'section'));
+    li.append(add, deleteButton(item));
     // The controls get a line of their own, with the bills below it.
     const head = document.createElement('div');
     head.className = 'head';
@@ -447,11 +644,11 @@
       const total = money(bills.reduce((sum, b) => sum + b.amount, 0));
       button.textContent = total;
       button.setAttribute('aria-expanded', String(billsOpen === item.id));
-      button.setAttribute('aria-label', `${plural(bills.length, 'bill')}, ${total} in all, in section ${item.text}`);
+      button.setAttribute('aria-label', T.billsTotal(bills.length, total, item.text));
       button.onclick = () => { billsOpen = billsOpen === item.id ? null : item.id; render(); };
     } else {
       button.innerHTML = QR_ICON;
-      button.setAttribute('aria-label', 'Scan a bill for section ' + item.text);
+      button.setAttribute('aria-label', T.scanFor(item.text));
       button.onclick = () => scanBill(item.id);
     }
     return button;
@@ -470,11 +667,11 @@
       link.className = 'bill-link' + (bill.url ? '' : ' hand');
       link.textContent = money(bill.amount);
       const small = document.createElement('small');
-      small.textContent = bill.url ? billDate(bill.url) : 'entered by hand';
+      small.textContent = bill.url ? billDate(bill.url) : T.byHand;
       if (small.textContent) link.append(small);
       if (bill.url) {
         link.type = 'button';
-        link.setAttribute('aria-label', `Open the ${money(bill.amount)} bill`);
+        link.setAttribute('aria-label', T.openBill(money(bill.amount)));
         link.onclick = () => tg.openLink(bill.url);
       }
       const del = document.createElement('button');
@@ -482,7 +679,7 @@
       del.className = 'remove';
       del.textContent = '×';
       del.disabled = !!item.saving;
-      del.setAttribute('aria-label', `Remove ${money(bill.amount)}`);
+      del.setAttribute('aria-label', T.removeBill(money(bill.amount)));
       del.onclick = () => removeBill(item.id, bill);
       row.append(link, del);
       panel.append(row);
@@ -492,7 +689,7 @@
       const more = document.createElement('button');
       more.type = 'button';
       more.className = 'scan-another';
-      more.textContent = 'Scan another bill';
+      more.textContent = T.scanAnother;
       more.disabled = !!item.saving;
       more.onclick = () => scanBill(item.id);
       panel.append(more);
@@ -507,9 +704,9 @@
     input.inputMode = 'decimal';
     input.autocomplete = 'off';
     input.maxLength = 10;
-    input.placeholder = 'Amount, €';
+    input.placeholder = T.amount;
     input.enterKeyHint = 'done';
-    input.setAttribute('aria-label', 'Amount spent, in euros');
+    input.setAttribute('aria-label', T.amountLabel);
     input.onkeydown = e => {
       if (e.key === 'Enter') { e.preventDefault(); endEnter(true); }
       if (e.key === 'Escape') endEnter(false);
@@ -520,7 +717,7 @@
     const ok = document.createElement('button');
     ok.type = 'button';
     ok.className = 'primary';
-    ok.textContent = 'Add';
+    ok.textContent = T.add;
     ok.onpointerdown = ok.onmousedown = e => e.preventDefault();
     ok.onclick = () => endEnter(true);
     row.append(input, ok);
@@ -544,13 +741,13 @@
     const cents = m && +m[1] * 100 + +(m[2] || '').padEnd(2, '0');
     if (save && cents) addAmount(id, cents);
     else {
-      if (save && value) toast('Enter an amount, like 12.50.');
+      if (save && value) toast(T.badAmount);
       render();
     }
     poll();
   }
 
-  const money = cents => '€' + (cents / 100).toFixed(2); // Montenegro's bills are in euros
+  const money = cents => euros.format(cents / 100); // Montenegro's bills are in euros
 
   // Bills are the links in fiscal receipts' QR codes; the total is their prc parameter,
   // after the # (https://mapr.tax.gov.me/ic/#/verify?...&prc=13.02). The server checks
@@ -577,37 +774,38 @@
   function billDate(link) {
     const crtd = billParams(link)?.('crtd')?.replace(' ', '+'); // an unescaped + reads as a space
     const date = crtd && new Date(crtd);
-    return date && !isNaN(date) ? date.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    return date && !isNaN(date) ? date.toLocaleString(LANG, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   }
 
   // Scans a bill into the section id, or into a new section if id is null.
   function scanBill(id) {
     try {
-      tg.showScanQrPopup({ text: 'Scan the QR code on the bill' }, link => {
+      tg.showScanQrPopup({ text: T.scanPrompt }, link => {
         const amount = billAmount(link);
-        if (amount === null) toast("That QR code isn't a bill.");
+        if (amount === null) toast(T.notABill);
         else if (id) addBill(id, link, amount);
         else askBillName(link, amount);
         return true; // closes the scanner
       });
     } catch {
-      toast("QR codes can't be scanned here.");
+      toast(T.cantScan);
     }
   }
 
   // A new section with a scanned bill in it: a dialog asks for its name, which is
-  // "Bill" and the bill's date if left empty (as the server names it, bills.py).
+  // "Bill" and the bill's date if left empty (as the server would, bills.py, but in
+  // the user's language).
   let billToName = null;
 
   function askBillName(url, amount) {
     const has = items.find(i => i.bills?.some(b => b.url === url));
-    if (has) return toast(`That bill is already in “${has.text}”.`);
+    if (has) return toast(T.billIn(has.text));
     billToName = { url, amount };
     const when = billDate(url);
     $('bill-info').textContent = money(amount) + (when ? ' · ' + when : '');
     const date = /^(\d{4})-(\d{2})-(\d{2})T/.exec(billParams(url)?.('crtd') || '');
     $('bill-name').value = '';
-    $('bill-name').placeholder = date ? `Bill ${date[3]}.${date[2]}.${date[1]}` : 'Bill';
+    $('bill-name').placeholder = T.billName(date && `${date[3]}.${date[2]}.${date[1]}`);
     $('bill-dialog').hidden = false;
     $('bill-name').focus();
   }
@@ -625,11 +823,11 @@
     closeBillDialog();
     tg.HapticFeedback?.notificationOccurred('success');
     mutate(() => { items = [...items, { id: 'tmp-' + newId(), text, done: false, header: true, saving: true, bills: [{ url, amount }] }]; },
-           () => api('POST', `/lists/${listId}/bills`, { url, text: name }));
+           () => api('POST', `/lists/${listId}/bills`, { url, text }));
   }
 
   function addBill(id, url, amount) {
-    if (items.find(i => i.id === id)?.bills?.some(b => b.url === url)) return toast('That bill is already in this section.');
+    if (items.find(i => i.id === id)?.bills?.some(b => b.url === url)) return toast(T.billHere);
     pushBill(id, { url, amount }, { url });
   }
 
@@ -641,8 +839,8 @@
 
   function pushBill(id, bill, body) {
     const section = items.find(i => i.id === id);
-    if (!section) return toast('That section was deleted.');
-    if ((section.bills?.length || 0) >= 50) return toast('A section can have up to 50 bills.');
+    if (!section) return toast(T.sectionGone);
+    if ((section.bills?.length || 0) >= 50) return toast(T.billsFull);
     tg.HapticFeedback?.notificationOccurred('success');
     mutate(() => { items = items.map(i => i.id === id ? { ...i, bills: [...(i.bills || []), bill] } : i); },
            () => api('POST', `/items/${id}/bills`, body));
@@ -681,7 +879,7 @@
       body.append(by);
     }
     label.append(box, body);
-    li.append(grip, label, deleteButton(item, 'item'));
+    li.append(grip, label, deleteButton(item));
     return li;
   }
 
@@ -691,8 +889,6 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3000);
   }
-
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   // Compares fetched data with what is on screen. Local changes are already on
   // screen (optimistic), so any difference came from someone else.
@@ -728,33 +924,32 @@
     const kept = list => list.map(i => i.id).filter(id => after.has(id) && before.has(id)).join();
     const moved = kept(items) !== kept(data.items);
     const renamed = data.name !== name;
+    const say = T.changes;
     const parts = [
-      added && 'added ' + plural(added, 'item'),
-      checked && 'checked off ' + plural(checked, 'item'),
-      unchecked && 'unchecked ' + plural(unchecked, 'item'),
-      edited && 'edited ' + plural(edited, 'item'),
-      addedSections && 'added ' + plural(addedSections, 'section'),
-      renamedSections && 'renamed ' + plural(renamedSections, 'section'),
-      addedBills && 'added ' + plural(addedBills, 'bill'),
-      removedBills && 'removed ' + plural(removedBills, 'bill'),
-      removed && 'removed ' + plural(removed, 'item'),
-      moved && 'reordered the list',
-      renamed && `renamed the list to “${data.name}”`,
+      added && say.added(added),
+      checked && say.checked(checked),
+      unchecked && say.unchecked(unchecked),
+      edited && say.edited(edited),
+      addedSections && say.addedSections(addedSections),
+      renamedSections && say.renamedSections(renamedSections),
+      addedBills && say.addedBills(addedBills),
+      removedBills && say.removedBills(removedBills),
+      removed && say.removed(removed),
+      moved && say.moved(),
+      renamed && say.renamed(data.name),
     ].filter(Boolean);
     if (!parts.length) return;
     // Removals, moves and renames only show on the list, which records its last change.
     if (data.updated_by !== me) who.add(data.updated_by_name);
     who.delete(undefined);
     who.delete('');
-    const names = [...who];
-    const subject = !names.length ? 'Someone' : names.length === 1 ? names[0] : names[0] + ' and others';
     if (renamed) {
       const h1 = $('name').closest('h1');
       h1.classList.remove('fresh');
       void h1.offsetWidth; // restart the animation
       h1.classList.add('fresh');
     }
-    toast(subject + ' ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0]) + '.');
+    toast(T.changed([...who], parts));
     tg.HapticFeedback?.notificationOccurred('success');
   }
 
@@ -772,8 +967,7 @@
       // 404 on an item: someone else already deleted it.
       // 410: the list was deleted; the refetch shows that.
       if (!stopped && e.status !== 404 && e.status !== 410) {
-        showStatus(e.status === 409 ? 'This list is full.'
-                   : e.status === 429 ? e.message : "Couldn't save that change.");
+        showStatus(e.status === 409 ? T.full : e.status === 429 ? e.message : T.saveFailed);
         tg.HapticFeedback?.notificationOccurred('error');
       }
       return false;
@@ -1066,7 +1260,7 @@
     } catch (e) {
       if (!stopped) {
         $('status').dataset.offline = '1';
-        showStatus(e.status === 429 ? e.message : "Can't reach the server. Retrying…");
+        showStatus(e.status === 429 ? e.message : T.offline);
       }
     } finally {
       polling = false;
@@ -1083,7 +1277,7 @@
   }
 
   function deleteList() {
-    confirmThen('Delete this list for everyone with the link? This cannot be undone.', () => {
+    confirmThen(T.confirmDelete, () => {
       tg.HapticFeedback?.notificationOccurred('warning');
       mutate(() => { deleted = true; deletedBy = ''; items = []; },
              () => api('DELETE', `/lists/${listId}`));
@@ -1099,11 +1293,11 @@
       const to = newId();
       await api('POST', `/lists/${listId}/copy`, { to });
       openList(to);
-      toast('Copied, with all items unchecked.');
+      toast(T.copied);
       tg.HapticFeedback?.notificationOccurred('success');
     } catch (e) {
       if (!stopped) {
-        showStatus(e.status === 429 ? e.message : e.status === 410 ? 'This list was deleted.' : "Couldn't copy the list.");
+        showStatus(e.status === 429 ? e.message : e.status === 410 ? T.deleted : T.copyFailed);
         tg.HapticFeedback?.notificationOccurred('error');
       }
     } finally {
@@ -1231,14 +1425,14 @@
       const open = document.createElement('button');
       open.type = 'button';
       open.className = 'open' + (label ? '' : ' untitled');
-      open.textContent = label || 'Untitled list';
+      open.textContent = label || T.untitledList;
       if (current) open.setAttribute('aria-current', 'true');
       open.onclick = () => openList(e.id);
       const del = document.createElement('button');
       del.type = 'button';
       del.textContent = '×';
       del.disabled = current;
-      del.setAttribute('aria-label', `Remove ${label || 'untitled list'} from my lists`);
+      del.setAttribute('aria-label', T.forget(label));
       del.onclick = () => { forget(e.id); renderLists(); };
       li.append(open, del);
       return li;
@@ -1290,13 +1484,13 @@
       }
     }
     const link = `https://t.me/${BOT}/${APP}?startapp=${listId}`;
-    const text = name ? `Join my checklist “${name}”` : 'Join my checklist';
+    const text = T.join(name);
     tg.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(link) +
                         '&text=' + encodeURIComponent(text));
   }
 
   async function start() {
-    if (!tg?.initData) return fatal('Open this app from Telegram.');
+    if (!tg?.initData) return fatal(T.notTelegram);
     tg.ready();
     tg.expand();
     // A link names the list; without one, the device's copy of My lists says which
@@ -1316,7 +1510,7 @@
     }
     listId = resolveListId();
     loadCollapsed();
-    if (!listId) return fatal('This checklist link is not valid.');
+    if (!listId) return fatal(T.badLink);
     $('share').onclick = share;
     $('rename').onclick = startRename;
     $('delete').onclick = deleteList;
@@ -1328,7 +1522,7 @@
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
     $('home-screen').onclick = () => { try { tg.addToHomeScreen(); } catch {} };
-    tg.onEvent('homeScreenAdded', () => { $('home-screen').hidden = true; toast('Added to home screen'); });
+    tg.onEvent('homeScreenAdded', () => { $('home-screen').hidden = true; toast(T.addedHomeScreen); });
     checkHomeScreen();
     $('privacy').onclick = () => tg.openLink(location.origin + '/privacy');
     tg.BackButton?.onClick(closeLists);

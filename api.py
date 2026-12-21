@@ -10,6 +10,7 @@ from flask import Flask, abort, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 import bills
+import i18n
 from auth import AuthError, validate_init_data
 from bot import BotError
 from limits import Limited, Limiter
@@ -57,7 +58,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
         if scheme.lower() != "tma":
             abort(401, "missing init data")
         try:
-            g.user_id, g.user_name = validate_init_data(init_data, bot_token, max_age, time.time())
+            g.user_id, g.user_name, g.lang = validate_init_data(init_data, bot_token, max_age, time.time())
         except AuthError as e:
             abort(401, str(e))
         limiter.check_request(g.user_id, "read" if request.method == "GET" else "write")
@@ -79,7 +80,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
 
     @app.errorhandler(Limited)
     def limited(e):
-        resp = jsonify(error=e.message)
+        resp = jsonify(error=e.message, reason=e.reason)  # the page words it by reason
         resp.headers["Retry-After"] = str(e.retry_after)
         return resp, 429
 
@@ -149,7 +150,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
             raise Gone
         items = store.list_items(list_id, info["order"]) if info["version"] else []
         try:
-            return jsonify(id=bot.prepare(g.user_id, list_id, info["name"], items))
+            return jsonify(id=bot.prepare(g.user_id, list_id, info["name"], items, g.lang))
         except BotError as e:
             app.logger.warning("preparing share message: %s", e)
             abort(502, "Telegram is not responding")
@@ -239,7 +240,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
 
     @app.post("/lists/<list_id>/copy")
     def copy_list(list_id):
-        """Copies the list to the new list "to", named "<name> (copy)", with all its
+        """Copies the list to the new list "to", named "<name> (copy)" in the user's language, with all its
         items unchecked."""
         check_id(LIST_ID, list_id)
         to = json_body().get("to")
@@ -252,7 +253,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
             raise limiter.new_list_refused()
         limiter.reserve_writes(info["item_count"] + 1)
         now = utcnow()
-        name = copy_name(info["name"])
+        name = copy_name(info["name"], g.lang)
         store.copy_list(list_id, to, name, change(now), lambda: new_item_id(now))
         limiter.list_created(g.user_id)
         return jsonify(id=to, name=name), 201
@@ -401,11 +402,11 @@ def new_item_id(now):
     return f"{int(now.timestamp() * 1000):012x}{secrets.token_hex(8)}"
 
 
-def copy_name(name):
+def copy_name(name, lang="en"):
     if not name:
         return ""
-    suffix = " (copy)"
-    return name[:MAX_NAME - len(suffix)].rstrip() + suffix
+    suffix = i18n.TEXT[lang]["copy"].format("")
+    return i18n.TEXT[lang]["copy"].format(name[:MAX_NAME - len(suffix)].rstrip())
 
 
 def utcnow():
