@@ -97,6 +97,8 @@ Messages you might see:
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
+| `requirements.in`, `requirements-dev.in` | The packages the app and its tests need, as version ranges |
+| `requirements.txt`, `requirements-dev.txt` | Exact versions with hashes, generated from the `.in` files; App Engine installs `requirements.txt` |
 | `terraform/` | Google Cloud setup |
 | `branding/` | The bot's profile picture (`bot-icon.svg`, rendered to the 640×640 `bot-icon.png` set in BotFather), also the home-screen shortcut icon; not deployed |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote, release |
@@ -273,6 +275,10 @@ versions or heavy use do not.
 
 ## Local development
 
+Dependencies are pinned: App Engine installs the exact versions and hashes in
+`requirements.txt`, so a new release reaches the app only through a Dependabot pull request,
+which comes a week after the release and runs the tests first.
+
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
@@ -280,6 +286,11 @@ ruff check .                                          # lint, as CI does
 playwright install chromium-headless-shell            # for tests/test_page.py (or have chromium-browser)
 pytest                                                # skips tests/test_store.py and test_cost.py
 FIRESTORE_EMULATOR_HOST=localhost:8081 pytest         # all, with the emulator below running
+
+# After changing requirements.in or requirements-dev.in (CI fails until the .txt files match).
+# The pins that still fit stay; add --upgrade-package NAME to move one on purpose.
+pip-compile --allow-unsafe --generate-hashes --strip-extras requirements.in
+pip-compile --allow-unsafe --generate-hashes --strip-extras requirements-dev.in
 
 # Run it against the Firestore emulator (needs Java)
 gcloud emulators firestore start --host-port=localhost:8081

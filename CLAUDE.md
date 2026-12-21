@@ -9,6 +9,8 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 - `pytest` skips `tests/test_store.py` and `tests/test_cost.py`; run the full suite against the Firestore emulator:
   `FIRESTORE_EMULATOR_HOST=localhost:8081 pytest` (emulator: `gcloud emulators firestore start --host-port=localhost:8081`;
   it's the `google-cloud-cli-firestore-emulator` dnf package, as gcloud's component manager is disabled here).
+- Dependencies: edit `requirements.in` or `requirements-dev.in`, never the `.txt` files;
+  regenerate them with the `pip-compile` commands in README.md (CI checks they match).
 - `tests/test_app.py` uses an in-memory `MemoryStore`; keep it in step with `store.py` when the
   store changes.
 - UI changes: check them in a browser against a local server, not just with tests.

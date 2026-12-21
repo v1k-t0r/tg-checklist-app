@@ -57,7 +57,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # Exact versions, hash-checked: the app's as deployed, and the tools.
       - run: pip install -r requirements-dev.txt
+      # pip-compile keeps the pins that still fit, so this only differs if a .in file
+      # changed without recompiling (see README.md "Local development").
+      - name: Check the lock files match requirements.in and requirements-dev.in
+        run: |
+          for f in requirements requirements-dev; do
+            cp "$f.txt" "$RUNNER_TEMP/$f.txt"
+            pip-compile -q --allow-unsafe --generate-hashes --strip-extras \
+              --output-file="$RUNNER_TEMP/$f.txt" "$f.in"
+            diff <(grep -v '^#' "$f.txt") <(grep -v '^#' "$RUNNER_TEMP/$f.txt")
+          done
       - name: Install Chromium for the page tests
         run: playwright install --with-deps chromium-headless-shell
       - name: Lint
@@ -96,9 +107,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # all history, for the secret scan
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13" # same as app.yaml
       - name: Install Trivy
         run: |
           tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
@@ -107,16 +115,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$tarball" -C "$RUNNER_TEMP/bin" trivy
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      # requirements.txt has version ranges, which Trivy can't check. Resolve them
-      # the way the deploy build does and scan the exact versions.
-      - name: Resolve dependencies
-        run: |
-          python -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install -q -r requirements.txt
-          mkdir -p "$RUNNER_TEMP/deps"
-          "$RUNNER_TEMP/venv/bin/pip" freeze > "$RUNNER_TEMP/deps/requirements.txt"
+      # requirements.txt pins exactly what deploys; scanned alone, without the dev tools.
       - name: Scan dependencies for known vulnerabilities
-        run: trivy fs --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "$RUNNER_TEMP/deps"
+        run: |
+          mkdir -p "$RUNNER_TEMP/deps"
+          cp requirements.txt "$RUNNER_TEMP/deps/"
+          trivy fs --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 "$RUNNER_TEMP/deps"
       - name: Scan the repository for secrets and misconfigurations
         run: trivy fs --scanners secret,misconfig --severity HIGH,CRITICAL --exit-code 1 .
       # Trivy only sees the current files; a secret committed and later removed

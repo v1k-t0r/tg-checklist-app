@@ -1,0 +1,8 @@
+# Lint and test tools, with the app's exact pins; requirements-dev.txt pins them all.
+-c requirements.txt
+-r requirements.in
+pytest>=8
+ruff>=0.17.7,<0.18  # a new minor version can add rules
+pyyaml>=6,<7
+playwright>=1.66,<2  # tests/test_page.py; CI installs the Chromium it names
+pip-tools>=7.7  # pip-compile, which writes the .txt files from the .in files

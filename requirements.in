@@ -1,0 +1,8 @@
+# What the app needs; requirements.txt pins it, with hashes. After editing, run the
+# pip-compile commands in README.md "Local development". Dependabot bumps the pins weekly,
+# a week after each release.
+Flask>=3.1,<4
+gunicorn>=27.0.1,<28
+google-cloud-firestore>=2.20,<3
+google-cloud-secret-manager>=2.22,<3
+tzdata>=2024.1

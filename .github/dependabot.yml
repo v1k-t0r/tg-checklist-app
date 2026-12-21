@@ -5,10 +5,11 @@
 # update those by hand.
 version: 2
 updates:
-  - package-ecosystem: pip # requirements.txt and requirements-dev.txt
+  # requirements.txt and requirements-dev.txt pin everything, compiled by pip-compile from
+  # the .in files; Dependabot recompiles them. The ranges in the .in files change only
+  # when a release falls outside one.
+  - package-ecosystem: pip
     directory: /
-    # The deploy installs the newest release within each range already, so only a release
-    # outside one (a new major version) needs a change; pinned packages still get bumped.
     versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
