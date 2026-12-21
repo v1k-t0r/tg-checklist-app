@@ -1,0 +1,41 @@
+# Weekly pull requests for dependency updates. Each runs the Deploy workflow's tests and
+# scans; merging one deploys it. Not covered here: the Trivy and gitleaks binaries, the
+# Firestore emulator jar (deploy.yml) and ZAP's image (deploy.yml, dast.yml), pinned by
+# version and checksum or digest. workflows/pins.yml opens an issue when they fall behind;
+# update those by hand.
+version: 2
+updates:
+  - package-ecosystem: pip # requirements.txt and requirements-dev.txt
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # A new release waits a week first, so a hijacked or broken one is likely pulled
+    # before it's proposed.
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        update-types: [minor, patch]
+
+  # Actions are pinned to commit SHAs; Dependabot moves the SHA and its version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  # The Google provider in terraform/.terraform.lock.hcl. Merging doesn't apply it:
+  # run terraform plan and apply by hand.
+  - package-ecosystem: terraform
+    directory: /terraform
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7

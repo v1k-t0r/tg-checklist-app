@@ -27,7 +27,11 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 
 - Pushing to `master` deploys: GitHub Actions tests, scans, deploys version `r<run>-<attempt>`,
   moves all traffic to it and deletes the other versions. Changes to README.md, CLAUDE.md,
-  `.claude/`, `terraform/` and `branding/` don't deploy.
+  `.claude/`, `terraform/`, `branding/` and `.github/dependabot.yml` don't deploy.
+- Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
+  the same workflow's test and scan jobs only; merging one deploys it. The tools pinned by
+  checksum or digest (Trivy, gitleaks, the emulator jar, ZAP) are checked weekly by
+  `.github/workflows/pins.yml`, which keeps an issue open while any is behind.
 - After a push, use the `check-deploy` skill to confirm it.
 - To retry a failed deploy, use "Re-run all jobs", not "Re-run failed jobs": cleanup has
   already deleted the version, and the ZAP job now fails if it's gone.

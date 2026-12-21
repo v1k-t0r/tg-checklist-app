@@ -3,22 +3,42 @@ name: Deploy
 on:
   push:
     branches: [master]
+    paths-ignore: # the same list under pull_request
+      - README.md
+      - CLAUDE.md
+      - ".claude/**"
+      - "terraform/**"
+      - "branding/**"
+      - .github/dependabot.yml
+      - .github/workflows/codeql.yml
+      - .github/workflows/dast.yml
+      - .github/workflows/pins.yml
+      - ".github/scripts/**"
+  # Pull requests (Dependabot's among them) get test and scan only: the later jobs
+  # deploy, and run on master alone.
+  pull_request:
+    branches: [master]
     paths-ignore:
       - README.md
       - CLAUDE.md
       - ".claude/**"
       - "terraform/**"
       - "branding/**"
+      - .github/dependabot.yml
       - .github/workflows/codeql.yml
       - .github/workflows/dast.yml
+      - .github/workflows/pins.yml
+      - ".github/scripts/**"
   workflow_dispatch:
 
 permissions: {}
 
-# One deploy at a time, and never cancel one halfway.
+# One deploy at a time, and never cancel one halfway. A pull request has a group of its
+# own, so its runs never replace a deploy waiting its turn; a newer push to it cancels
+# the older run.
 concurrency:
-  group: deploy
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:

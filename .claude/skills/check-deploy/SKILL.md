@@ -8,13 +8,13 @@ description: Check that the latest push to master deployed to App Engine and is 
 1. **Workflow run:** `gh` isn't installed; the repo is public, so use the API:
    ```sh
    repo=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
-   curl -s "https://api.github.com/repos/$repo/actions/workflows/deploy.yml/runs?per_page=3" |
+   curl -s "https://api.github.com/repos/$repo/actions/workflows/deploy.yml/runs?branch=master&per_page=3" |
      python3 -c 'import json,sys; [print(r["id"], r["run_number"], r["run_attempt"], r["status"], r["conclusion"], r["head_sha"][:7]) for r in json.load(sys.stdin)["workflow_runs"]]'
    ```
-   Check the newest run is for `git rev-parse --short origin/master` (`git fetch` first: the
-   user may have re-run it from the web). If it is still running, wait in the background (a
-   loop that re-checks every 30 s until `status` is `completed`) rather than polling turn by
-   turn.
+   `branch=master` leaves out pull requests' runs, which only test. Check the newest run is
+   for `git rev-parse --short origin/master` (`git fetch` first: the user may have re-run it
+   from the web). If it is still running, wait in the background (a loop that re-checks
+   every 30 s until `status` is `completed`) rather than polling turn by turn.
 2. **If it failed**, find the job and step, and the step's error (job logs need a login, but
    jobs and annotations don't):
    ```sh

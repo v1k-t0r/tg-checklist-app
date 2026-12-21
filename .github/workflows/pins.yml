@@ -1,0 +1,47 @@
+name: Pins
+
+# Weekly: the tools Dependabot can't update (pinned by version and checksum, or digest,
+# in deploy.yml and dast.yml) against their latest releases. One issue lists those behind,
+# with the new checksums; it's updated each week and closed once they all match.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      TITLE: Pinned tools have newer releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the pins with the latest releases
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/check_pins.py "$RUNNER_TEMP/pins.md" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEHIND: ${{ steps.check.outputs.behind }}
+        run: |
+          number=$(gh issue list --state open --search "in:title $TITLE" --json number,title \
+                     --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ "$BEHIND" = true ]; then
+            if [ -n "$number" ]; then
+              gh issue edit "$number" --body-file "$RUNNER_TEMP/pins.md"
+            else
+              gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/pins.md"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --comment "All pinned tools are up to date."
+          fi
