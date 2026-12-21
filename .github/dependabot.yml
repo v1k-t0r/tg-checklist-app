@@ -7,6 +7,9 @@ version: 2
 updates:
   - package-ecosystem: pip # requirements.txt and requirements-dev.txt
     directory: /
+    # The deploy installs the newest release within each range already, so only a release
+    # outside one (a new major version) needs a change; pinned packages still get bumped.
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
       day: monday
