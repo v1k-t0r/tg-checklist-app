@@ -1,5 +1,5 @@
 Flask>=3.1,<4
-gunicorn>=23,<27
+gunicorn>=27.0.1,<28
 google-cloud-firestore>=2.20,<3
 google-cloud-secret-manager>=2.22,<3
 tzdata>=2024.1
