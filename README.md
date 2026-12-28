@@ -106,7 +106,7 @@ Messages you might see:
 | `branding/` | The bot's profile picture (`bot-icon.svg`, rendered to the 640×640 `bot-icon.png` set in BotFather), also the home-screen shortcut icon; not deployed |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote, release |
 | `.github/dependabot.yml` | Weekly Dependabot pull requests for the Python packages, the Actions and the Terraform provider, each a week after its release |
-| `.github/workflows/pins.yml` | Weekly check of what Dependabot can't update (Trivy, gitleaks, the Firestore emulator, ZAP's image) with `.github/scripts/check_pins.py`; keeps an issue open while any is behind |
+| `.github/workflows/pins.yml` | Weekly check of what Dependabot can't update (Trivy, gitleaks, the Firestore emulator, ZAP's image) with `.github/scripts/check_pins.py`; keeps an issue open while any is behind a release at least 7 days old, like Dependabot's cooldown |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
 | `ruff.toml` | Lint and security rules for Ruff |

@@ -38,7 +38,8 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
   commits. Admins bypass it, so pushing to `master` still deploys. If a check's job is
   renamed, update the ruleset too, or pull requests wait for it for ever.
 - The tools pinned by checksum or digest (Trivy, gitleaks, the emulator jar, ZAP) are checked
-  weekly by `.github/workflows/pins.yml`, which keeps an issue open while any is behind.
+  weekly by `.github/workflows/pins.yml`, which keeps an issue open while any is behind a
+  release at least 7 days old (as Dependabot's cooldown). Check Trivy's signature with cosign.
 - After a push, use the `check-deploy` skill to confirm it.
 - To retry a failed deploy, use "Re-run all jobs", not "Re-run failed jobs": cleanup has
   already deleted the version, and the ZAP job now fails if it's gone.
