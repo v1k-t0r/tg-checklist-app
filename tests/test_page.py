@@ -377,6 +377,35 @@ def test_section_adds_its_first_item(app, store):
     assert page.locator("#list .item-entry").count() == 0
 
 
+@pytest.mark.parametrize("confirm", [True, False])
+def test_duplicate_asks_first(app, store, confirm):
+    add(store, LIST, "milk")
+    add(store, LIST, "Food", header=True)
+    add(store, LIST, "Bread", done=True)
+    a = app(confirm=confirm).open()
+    page = a.page
+    page.locator("#list li .text", has_text="Bread").wait_for()
+    confirms = lambda: page.evaluate("window.__tg.confirms")  # noqa: E731
+    page.fill("#text", "tea")  # not a duplicate: no question
+    page.press("#text", "Enter")
+    until(lambda: len(store.items) == 4)
+    page.fill("#text", "  MILK ")
+    page.press("#text", "Enter")
+    assert confirms() == ["“milk” is already in the list. Add it again?"]
+    page.get_by_role("button", name="Add an item to section Food").click()
+    page.fill("#list .item-entry input", "bread")
+    page.press("#list .item-entry input", "Enter")
+    assert confirms()[1] == "“Bread” is already in section Food. Add it again?"
+    page.wait_for_timeout(300)
+    if confirm:
+        until(lambda: len(store.items) == 6)
+        assert rows(page) == ["milk", "bread", "Bread", "tea", "MILK"]
+    else:
+        assert len(store.items) == 4
+        assert page.input_value("#text") == "MILK"
+        assert rows(page) == ["milk", "Bread", "tea"]
+
+
 def test_page_weight():
     """What Telegram downloads on every open, compressed as App Engine serves it. Raise
     the budget only for a change worth the extra bytes."""

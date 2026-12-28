@@ -20,6 +20,8 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   only); deleted lists drop out of it. A copy on the device lets the app start without
   waiting for CloudStorage.
 - **Add an item:** type it and tap **Add** (up to 500 characters, 200 items per list).
+  If the list has it already, ticked off or not (case and spaces aside), the app asks first;
+  declined, the text stays in the field.
 - **Tick it off:** tap the checkbox. Tap again to untick.
 - **Delete an item:** tap **×**.
 - **Sections:** tap **Add section**, type its name and press Enter. A section is a header
