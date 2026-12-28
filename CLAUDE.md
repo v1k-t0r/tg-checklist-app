@@ -29,8 +29,9 @@ Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one
 
 - Pushing to `master` deploys: GitHub Actions tests and scans while it deploys version
   `r<run>-<attempt>` without traffic, then (all passed) moves all traffic to it and deletes
-  the other versions; a failed test deletes the new version instead. Changes to README.md,
-  CLAUDE.md, `.claude/`, `terraform/`, `branding/` and `.github/dependabot.yml` don't deploy.
+  the other versions; a failed test deletes the new version instead. A push that changes
+  only paths in `deploy.yml`'s `paths-ignore` doesn't deploy: docs, `.claude/`, `terraform/`,
+  `branding/` and most of `.github/` (scripts, rulesets, the other workflows, Dependabot).
 - Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
   the same workflow's test and scan jobs only, whatever they change; merging one deploys it.
 - The `master` ruleset (`.github/rulesets/master.json`, imported in Settings > Rules) makes
