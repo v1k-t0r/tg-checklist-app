@@ -13,7 +13,7 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
 - **Start a list:** the first time you open the app without a list link it starts a new,
   empty list and asks for its name. It's saved when you name it or add the first item.
 - **My lists:** opening the app without a link reopens the last list you opened on that
-  device. Tap **☰** to see the
+  device. Tap <img src="branding/icons/menu.svg" height="16" alt="☰"> to see the
   lists you've opened (up to 20, newest first): tap one to switch to it, **×** to remove it
   from the menu (the list itself stays), or **New list**. The menu is kept in Telegram's
   CloudStorage, so it's the same on all your devices (before Telegram 6.9, on this device
@@ -26,14 +26,14 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
 - **Delete an item:** tap **×**.
 - **Sections:** tap **Add section**, type its name and press Enter. A section is a header
   row at the end of the list; the items below it, up to the next section, are in it. Drag it
-  and its items come along. Tap its name to collapse or expand it (a long name is cut short to
+  and its items come along. Tap its name (with <img src="branding/icons/chevron.svg" height="12" alt="⌄"> before it) to collapse or expand it (a long name is cut short to
   fit the buttons), **✎** next to it to rename it, **+** to add an item at the top of it (type
   it and press Enter), or **×** to delete it with its items (a
   section with items or bills asks first). Collapsed sections are remembered on each device,
   not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
-- **Bills:** on a phone, tap a section's QR code button and scan the QR code on a fiscal
-  receipt (Montenegro's, `mapr.tax.gov.me`). Or tap the QR code button next to **Add section**
+- **Bills:** on a phone, tap a section's QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> and scan the QR code on a fiscal
+  receipt (Montenegro's, `mapr.tax.gov.me`). Or tap the QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> next to **Add section**
   to scan one into a new section: name it in the dialog that opens (left empty, it's "Bill" and
   the receipt's date) and tap **Add section**. To add an amount without a receipt, tap **+€**,
   type it (like 12.50 or 12,50) and tap **Add**. The QR code button then shows the total spent
@@ -43,7 +43,7 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   everything else; a duplicated list starts without them. Telegram scans QR codes only in its
   phone apps, so elsewhere sections show their totals and take amounts typed in, but can't
   scan.
-- **Reorder items:** drag an item by its handle (the dots on the left). With a keyboard,
+- **Reorder items:** drag an item by its handle <img src="branding/icons/grip.svg" height="16" alt="handle"> (the dots on the left). With a keyboard,
   focus the handle and press the up or down arrow (a section moves past the next section).
   New items go to the end, or, added with a section's **+**, to the top of that section.
 - **Duplicate the list:** tap **Duplicate list** to start a new list, "<name> (copy)", with
@@ -63,14 +63,14 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   made them.
 - **Unused lists:** a list nobody has changed for 12 months is deleted automatically; its link
   then just says the list was deleted.
-- **Home screen shortcut:** **Add to home screen** in the **☰** menu puts a shortcut to the app on
+- **Home screen shortcut:** **Add to home screen** in the <img src="branding/icons/menu.svg" height="16" alt="☰"> menu puts a shortcut to the app on
   the phone's home screen, where Telegram supports that (Android does). It opens your last
   list. The button goes once the shortcut is there.
-- **Privacy policy and version:** at the bottom of the **☰** menu (the policy is at `/privacy`).
+- **Privacy policy and version:** at the bottom of the <img src="branding/icons/menu.svg" height="16" alt="☰"> menu (the policy is at `/privacy`).
 
 Anyone with the link can edit the list, so share it only with people you trust. They also see
 your Telegram @username (or first name, if you have none) on the changes you make. There is
-no way to revoke a link: start a new list instead. Lists you've opened are in the **☰** menu;
+no way to revoke a link: start a new list instead. Lists you've opened are in the <img src="branding/icons/menu.svg" height="16" alt="☰"> menu;
 once you remove one from it, only its link leads back, so keep the shared message, or pin it.
 
 Messages you might see:
@@ -97,16 +97,18 @@ Messages you might see:
 | `i18n.py` | The server's English and Russian words (the page's are in `index.html`) |
 | `store.py` | Firestore access |
 | `limits.py` | Per-user rate limits and the daily write cap |
+| `.gcloudignore` | What `gcloud app deploy` leaves out: tests, docs, Terraform, branding, CI |
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
 | `requirements.in`, `requirements-dev.in` | The packages the app and its tests need, as version ranges |
 | `requirements.txt`, `requirements-dev.txt` | Exact versions with hashes, generated from the `.in` files; App Engine installs `requirements.txt` |
 | `terraform/` | Google Cloud setup |
-| `branding/` | The bot's profile picture (`bot-icon.svg`, rendered to the 640×640 `bot-icon.png` set in BotFather), also the home-screen shortcut icon; not deployed |
+| `branding/` | The bot's profile picture (`bot-icon.svg`, rendered to the 640×640 `bot-icon.png` set in BotFather), also the home-screen shortcut icon, and `icons/`, the page's icons for this README; not deployed |
 | `.github/workflows/deploy.yml` | Ruff lint, tests, Trivy and gitleaks scans, deploy, ZAP scan of the new version, promote, release |
 | `.github/dependabot.yml` | Weekly Dependabot pull requests for the Python packages, the Actions and the Terraform provider, each a week after its release |
 | `.github/workflows/pins.yml` | Weekly check of what Dependabot can't update (Trivy, gitleaks, the Firestore emulator, ZAP's image) with `.github/scripts/check_pins.py`; keeps an issue open while any is behind a release at least 7 days old, like Dependabot's cooldown |
+| `.github/rulesets/master.json` | The `master` branch ruleset, imported by hand (see step 5) |
 | `.github/workflows/codeql.yml` | CodeQL code scanning: pushes, PRs and weekly; doesn't block deploys |
 | `.github/workflows/dast.yml` | Weekly ZAP baseline scan of the live app; fails (and emails) on new findings |
 | `ruff.toml` | Lint and security rules for Ruff |
@@ -204,8 +206,9 @@ Set the three values from `terraform output github_variables` under **Settings >
 variables > Actions > Variables**. There is no key to store: GitHub's OIDC token is exchanged
 for short-lived Google credentials (`terraform/deploy.tf`).
 
-`.github/workflows/deploy.yml` runs on pushes to `master` (except README and Terraform-only
-changes) or manually; on every pull request, Dependabot's among them, it only tests and scans.
+`.github/workflows/deploy.yml` runs on pushes to `master` (except those that change only
+the paths in its `paths-ignore`: docs, Terraform, branding and the other workflows) or
+manually; on every pull request, Dependabot's among them, it only tests and scans.
 The `master` ruleset (`.github/rulesets/master.json`; import it under **Settings > Rules >
 Rulesets > New ruleset > Import a ruleset**) lets a pull request merge only by squashing,
 once those checks and CodeQL pass, and requires signed commits. Repository admins bypass
@@ -286,6 +289,8 @@ Dependencies are pinned: App Engine installs the exact versions and hashes in
 `requirements.txt`, so a new release reaches the app only through a Dependabot pull request,
 which comes a week after the release and runs the tests first.
 
+Use Python 3.13, App Engine's runtime (`app.yaml`) and CI's.
+
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
@@ -299,7 +304,7 @@ FIRESTORE_EMULATOR_HOST=localhost:8081 pytest         # all, with the emulator b
 pip-compile --allow-unsafe --generate-hashes --strip-extras requirements.in
 pip-compile --allow-unsafe --generate-hashes --strip-extras requirements-dev.in
 
-# Run it against the Firestore emulator (needs Java)
+# Run it against the Firestore emulator (needs Java; CI runs its pinned jar on Java 25)
 gcloud emulators firestore start --host-port=localhost:8081
 GOOGLE_CLOUD_PROJECT=demo FIRESTORE_EMULATOR_HOST=localhost:8081 \
   BOT_TOKEN=... python main.py
