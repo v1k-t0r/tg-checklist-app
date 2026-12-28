@@ -305,8 +305,8 @@
       requests: 'Too many requests. Try again in a minute.',
       paused: 'Changes are paused until tomorrow: the daily limit is reached.',
       new_lists: 'Too many new lists today. Try again tomorrow.',
-      duplicate: text => `“${text}” is already in the list. Add it again?`,
-      duplicateIn: (text, section) => `“${text}” is already in section ${section}. Add it again?`,
+      alreadyListed: text => `“${text}” is already in the list. Add it again?`,
+      alreadyInSection: (text, section) => `“${text}” is already in section ${section}. Add it again?`,
       confirmDelete: 'Delete this list for everyone with the link? This cannot be undone.',
       copied: 'Copied, with all items unchecked.',
       copyFailed: "Couldn't copy the list.",
@@ -397,8 +397,8 @@
       requests: 'Слишком много запросов. Попробуйте через минуту.',
       paused: 'Изменения приостановлены до завтра: дневной лимит исчерпан.',
       new_lists: 'Слишком много новых списков за сегодня. Попробуйте завтра.',
-      duplicate: text => `«${text}» уже есть в списке. Добавить ещё раз?`,
-      duplicateIn: (text, section) => `«${text}» уже есть в разделе «${section}». Добавить ещё раз?`,
+      alreadyListed: text => `«${text}» уже есть в списке. Добавить ещё раз?`,
+      alreadyInSection: (text, section) => `«${text}» уже есть в разделе «${section}». Добавить ещё раз?`,
       confirmDelete: 'Удалить этот список для всех, у кого есть ссылка? Это нельзя отменить.',
       copied: 'Копия создана, все отметки сняты.',
       copyFailed: 'Не удалось скопировать список.',
@@ -1357,7 +1357,7 @@
     const i = items.findIndex(x => !x.header && sameText(x.text) === sameText(text));
     if (i < 0) return action();
     const section = sectionOf(items, i);
-    confirmThen(section ? T.duplicateIn(items[i].text, section.text) : T.duplicate(items[i].text), action, cancel);
+    confirmThen(section ? T.alreadyInSection(items[i].text, section.text) : T.alreadyListed(items[i].text), action, cancel);
   }
 
   function deleteList() {

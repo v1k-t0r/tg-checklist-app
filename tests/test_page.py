@@ -12,6 +12,7 @@ else the system's chromium-browser.
 import gzip
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -404,6 +405,36 @@ def test_duplicate_asks_first(app, store, confirm):
         assert len(store.items) == 4
         assert page.input_value("#text") == "MILK"
         assert rows(page) == ["milk", "Bread", "tea"]
+
+
+def page_source():
+    with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_strings_have_no_key_twice():
+    """A key given twice in a language's strings silently replaces the first."""
+    source = page_source()
+    strings = source[source.index("const STRINGS = {"):source.index("const T = STRINGS")]
+    langs = re.split(r"^    (\w+): \{$", strings, flags=re.M)[1:]
+    assert [lang for lang in langs[::2]] == ["en", "ru"]
+    for lang, block in zip(langs[::2], langs[1::2], strict=True):
+        keys = re.findall(r"^      (\w+):", block, flags=re.M)
+        assert keys
+        assert not sorted({k for k in keys if keys.count(k) > 1}), lang
+
+
+@pytest.mark.parametrize("lang", ["en", "ru"])
+def test_page_words_are_text(app, store, lang):
+    add(store, LIST, "milk")
+    page = app(lang=lang).open().page
+    page.locator("#list li .text", has_text="milk").wait_for()
+    words = page.evaluate("""() => [
+        ...document.querySelectorAll('[data-t], [data-t-label], [data-t-placeholder]')]
+        .map(el => [el.textContent, el.getAttribute('aria-label') || '', el.placeholder || ''].join(' '))""")
+    assert not [w for w in words if "=>" in w or "undefined" in w]
+    if lang == "en":
+        assert page.locator("#duplicate").text_content() == "Duplicate list"
 
 
 def test_page_weight():
