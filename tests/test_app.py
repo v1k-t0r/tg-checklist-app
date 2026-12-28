@@ -89,14 +89,15 @@ class MemoryStore:
         self.versions[list_id] = self.list_version(list_id) + 1
         self.changes[list_id] = change
 
-    def add_item(self, item):
+    def add_item(self, item, after=None):
         if item["list_id"] in self.deleted:
             raise store_module.Gone
         if len(self.list_items(item["list_id"])) >= store_module.MAX_ITEMS:
             raise store_module.ListFull
         created = self.list_version(item["list_id"]) == 0
+        order = [i["id"] for i in self.list_items(item["list_id"], self.orders.get(item["list_id"], []))]
         self.items[item["id"]] = item
-        self.orders[item["list_id"]] = self.orders.get(item["list_id"], []) + [item["id"]]
+        self.orders[item["list_id"]] = store_module.insert_after(order, after, item["id"])
         self._bump(item["list_id"], item)
         return created
 
@@ -424,6 +425,22 @@ def test_header(client, auth):
     assert [(i["text"], i.get("header", False)) for i in got] == [("Fridge", True), ("milk", False)]
     for header in ("yes", 1, None):
         assert client.post(url + "/items", json={"text": "x", "header": header},
+                           headers=auth).status_code == 400
+
+
+def test_add_after(client, auth):
+    url = f"/lists/{LIST}"
+    food = client.post(url + "/items", json={"text": "Food", "header": True}, headers=auth).json
+    client.post(url + "/items", json={"text": "milk"}, headers=auth)
+    for text in ("eggs", "bread"):
+        r = client.post(url + "/items", json={"text": text, "after": food["id"]}, headers=auth)
+        assert r.status_code == 201
+    # after an item no longer in the list: last
+    client.post(url + "/items", json={"text": "tea", "after": "0" * 28}, headers=auth)
+    got = client.get(url, headers=auth).json["items"]
+    assert [i["text"] for i in got] == ["Food", "bread", "eggs", "milk", "tea"]
+    for after in (1, "nope", True):
+        assert client.post(url + "/items", json={"text": "x", "after": after},
                            headers=auth).status_code == 400
 
 

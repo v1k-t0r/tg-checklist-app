@@ -355,6 +355,28 @@ def test_each_change_is_one_request(app, store):
            ("DELETE", f"/items/{milk}"))
 
 
+def test_section_adds_its_first_item(app, store):
+    add(store, LIST, "Food", header=True)
+    add(store, LIST, "milk")
+    add(store, LIST, "Home", header=True)
+    add(store, LIST, "soap")
+    a = app().open()
+    page = a.page
+    page.locator("#list li .text", has_text="soap").wait_for()
+    page.get_by_role("button", name="Add an item to section Home").click()
+    page.fill("#list .item-entry input", "tea")
+    if os.environ.get("SCREENSHOT"):
+        page.screenshot(path=os.environ["SCREENSHOT"])
+    page.press("#list .item-entry input", "Enter")
+    assert rows(page) == ["milk", "tea", "soap"]  # before the server answers
+    until(lambda: len(store.items) == 5)
+    page.wait_for_timeout(200)
+    assert writes(a) == [("POST", f"/lists/{LIST}/items")]
+    order = [i["text"] for i in store.list_items(LIST, store.orders[LIST])]
+    assert order == ["Food", "milk", "Home", "tea", "soap"]
+    assert page.locator("#list .item-entry").count() == 0
+
+
 def test_page_weight():
     """What Telegram downloads on every open, compressed as App Engine serves it. Raise
     the budget only for a change worth the extra bytes."""

@@ -84,6 +84,11 @@
   li .bill-link.hand { cursor: default; color: var(--text); }
   li .scan-another { padding: 8px 0; color: var(--accent); font-size: 15px; }
   li .add-amount { width: 40px; color: var(--accent); font-size: 14px; font-weight: 600; }
+  li .add-item { width: 40px; color: var(--accent); font-size: 22px; }
+  li.item-entry { gap: 8px; padding: 4px 14px 4px 36px; }
+  li.item-entry input { flex: 1; min-width: 0; width: auto; height: auto; padding: 6px 10px; border: 1px solid var(--line);
+                        border-radius: 8px; background: var(--card); font-size: 15px; }
+  li.item-entry .primary { width: auto; align-self: auto; padding: 6px 14px; font-size: 15px; }
   li .amount-entry { display: flex; gap: 8px; align-items: center; padding: 4px 14px 4px 0; }
   li .amount-entry input { flex: 1; min-width: 0; width: auto; height: auto; padding: 6px 10px; border: 1px solid var(--line);
                            border-radius: 8px; background: var(--card); font-size: 15px; }
@@ -217,6 +222,7 @@
   let recentsReady = false;  // loaded yet: until then, nothing is saved over them
   let billsOpen = null;      // id of the section whose bills are shown
   let entering = null;       // id of the section an amount is being typed for; polls wait for it
+  let adding = null;         // id of the section an item is being typed for, at its top; polls wait for it
   // A QR code: three finder squares and a few modules.
   const QR_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
     '<path fill="none" stroke="currentColor" stroke-width="1.6" d="M2.8 2.8h5v5h-5zM12.2 2.8h5v5h-5zM2.8 12.2h5v5h-5z"/>' +
@@ -275,6 +281,7 @@
       collapse: text => `Collapse section ${text}`,
       renameSection: text => `Rename section ${text}`,
       addAmountTo: text => `Add an amount to section ${text}`,
+      addItemTo: text => `Add an item to section ${text}`,
       billsTotal: (n, total, text) => `${plural(n, 'bill')}, ${total} in all, in section ${text}`,
       scanFor: text => `Scan a bill for section ${text}`,
       byHand: 'entered by hand',
@@ -364,6 +371,7 @@
       collapse: text => `Свернуть раздел «${text}»`,
       renameSection: text => `Переименовать раздел «${text}»`,
       addAmountTo: text => `Добавить сумму в раздел «${text}»`,
+      addItemTo: text => `Добавить пункт в раздел «${text}»`,
       billsTotal: (n, total, text) => `${plural(n, 'bill')}, всего ${total}, раздел «${text}»`,
       scanFor: text => `Сканировать чек для раздела «${text}»`,
       byHand: 'введено вручную',
@@ -479,6 +487,7 @@
     for (const item of items) {
       if (item.header) section = item;
       if (item.header || !collapsed.has(section?.id)) rows.push(item.header ? sectionRow(item) : itemRow(item));
+      if (item.header && adding === item.id) rows.push(itemEntry());
     }
     if (editing === 'new') rows.push(sectionRow({ id: 'new', text: '', header: true }));
     ul.replaceChildren(...rows);
@@ -489,11 +498,12 @@
       input?.select();
     }
     if (entering) ul.querySelector('.amount-entry input')?.focus();
+    if (adding) ul.querySelector('.item-entry input')?.focus();
     ul.hidden = deleted || !rows.length;
     $('empty').hidden = deleted || !!rows.length;
     $('form').hidden = $('share').hidden = deleted;
     $('rename').disabled = deleted;
-    if (deleted) { endRename(false); editing = entering = null; }
+    if (deleted) { endRename(false); editing = entering = adding = null; }
     showHeader();
     // Shared messages carry the name, so a list needs one before it's shared.
     $('share').disabled = !name;
@@ -612,7 +622,14 @@
       count.textContent = plural(n, 'item');
       label.append(count);
     }
-    li.append(grip, label, edit);
+    const plus = document.createElement('button');
+    plus.type = 'button';
+    plus.className = 'add-item';
+    plus.textContent = '+';
+    plus.disabled = !!item.saving;
+    plus.setAttribute('aria-label', T.addItemTo(item.text));
+    plus.onclick = () => startAdd(item.id);
+    li.append(grip, label, edit, plus);
     const bills = item.bills || [];
     if (bills.length || canScan) li.append(billsButton(item));
     const add = document.createElement('button');
@@ -724,8 +741,61 @@
     return row;
   }
 
+  // The field under a section's header for an item that goes first in it.
+  function itemEntry() {
+    const li = document.createElement('li');
+    li.className = 'item-entry';
+    li.dataset.id = 'adding';
+    const input = document.createElement('input');
+    input.maxLength = 500;
+    input.autocomplete = 'off';
+    input.placeholder = T.addItem;
+    input.enterKeyHint = 'done';
+    input.setAttribute('aria-label', T.newItem);
+    input.onkeydown = e => {
+      if (e.key === 'Enter') { e.preventDefault(); endAdd(true); }
+      if (e.key === 'Escape') endAdd(false);
+    };
+    input.onblur = () => endAdd(true);
+    // Pressing Add mustn't blur the field first: that would redraw the list and lose the click.
+    const ok = document.createElement('button');
+    ok.type = 'button';
+    ok.className = 'primary';
+    ok.textContent = T.add;
+    ok.onpointerdown = ok.onmousedown = e => e.preventDefault();
+    ok.onclick = () => endAdd(true);
+    li.append(input, ok);
+    return li;
+  }
+
+  function startAdd(id) {
+    if (adding || entering || editing || drag || stopped) return;
+    adding = id;
+    epoch++; // a poll in flight would redraw the list
+    if (collapsed.has(id)) setCollapsed(id, false); else render();
+  }
+
+  // Adds the item typed right after the section's header.
+  function endAdd(save) {
+    if (!adding) return;
+    const id = adding;
+    const text = $('list').querySelector('.item-entry input')?.value.trim() || '';
+    adding = null;
+    const section = items.find(i => i.id === id);
+    if (save && text && section) {
+      mutate(() => {
+        const at = items.indexOf(section) + 1;
+        items = [...items.slice(0, at), { id: 'tmp-' + newId(), text, done: false, saving: true }, ...items.slice(at)];
+      }, () => api('POST', `/lists/${listId}/items`, { text, after: id }));
+    } else {
+      if (save && text) toast(T.sectionGone);
+      render();
+    }
+    poll();
+  }
+
   function startEnter(id) {
-    if (entering || editing || drag || stopped) return;
+    if (adding || entering || editing || drag || stopped) return;
     entering = id;
     epoch++; // a poll in flight would redraw the list
     render();
@@ -1056,7 +1126,7 @@
   // Drag by the handle: the row follows the pointer, and the other rows make
   // room as it passes their middle. Pointer events cover touch and mouse.
   function startDrag(e, li) {
-    if (e.button > 0 || drag || editing || entering || stopped) return;
+    if (e.button > 0 || drag || editing || entering || adding || stopped) return;
     e.preventDefault();
     const ul = $('list');
     // A section folds up while dragged: its items leave the list and come back
@@ -1203,7 +1273,7 @@
 
   // Sections are named in place: 'new' adds one at the end.
   function startEdit(id) {
-    if (editing || entering || drag || stopped) return;
+    if (editing || entering || adding || drag || stopped) return;
     editing = id;
     epoch++; // a poll in flight would redraw the list
     render();
@@ -1232,7 +1302,7 @@
 
   async function poll() {
     clearTimeout(timer);
-    if (stopped || polling || pending || drag || editing || entering || !visible()) return; // mutate(), endDrag(), endEdit() and endEnter() poll when done
+    if (stopped || polling || pending || drag || editing || entering || adding || !visible()) return; // mutate(), endDrag(), endEdit(), endEnter() and endAdd() poll when done
     polling = true;
     const started = epoch;
     let again = false;
@@ -1388,6 +1458,7 @@
     if (renaming) $('name-input').blur();
     if (editing) endEdit(true);
     if (entering) endEnter(true);
+    if (adding) endAdd(true);
     $('lists').hidden = false;
     document.querySelector('main').classList.add('picking');
     renderLists();

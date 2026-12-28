@@ -101,8 +101,9 @@ class FirestoreStore:
     def list_items(self, list_id, order=()):
         return sort_items((d.to_dict() for d in self._items_query(list_id).stream()), order)
 
-    def add_item(self, item):
-        """Create the item, and its list if this is the first one.
+    def add_item(self, item, after=None):
+        """Create the item, and its list if this is the first one. It goes right
+        after the item after, or last if after is None or no longer in the list.
 
         Returns True if the list was created."""
         ref = self._list(item["list_id"])
@@ -120,7 +121,7 @@ class FirestoreStore:
                 "id": item["list_id"],
                 "version": lst["version"] + 1,
                 "item_count": lst["item_count"] + 1,
-                "order": order + [item["id"]],
+                "order": insert_after(order, after, item["id"]),
                 **_change(item),
             }, merge=True)  # keep the name
             tx.create(self._item(item["id"]), item)
@@ -344,6 +345,12 @@ class FirestoreStore:
             return list(order)
         items = (d.to_dict() for d in self._items_query(list_id).stream(transaction=tx))
         return [i["id"] for i in sort_items(items, order)]
+
+
+def insert_after(order, after, item_id):
+    """order with item_id right after after, or last if after isn't in it."""
+    at = order.index(after) + 1 if after in order else len(order)
+    return order[:at] + [item_id] + order[at:]
 
 
 def _change(fields):

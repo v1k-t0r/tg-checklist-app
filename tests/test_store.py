@@ -129,6 +129,15 @@ def test_order_built_for_old_lists(store):
     assert [i["id"] for i in store.list_items("L", store.list_info("L")["order"])] == ["c", "d", "a"]
 
 
+def test_add_after(store):
+    for item_id in "abc":
+        store.add_item(new_item(item_id=item_id))
+    store.add_item(new_item(item_id="d"), after="a")
+    store.add_item(new_item(item_id="e"), after="gone")
+    assert [i["id"] for i in store.list_items("L", meta(store)["order"])] == list("adbce")
+    assert meta(store)["order"] == list("adbce")
+
+
 def test_patch(store):
     item = new_item(item_id="i")
     store.add_item(item)

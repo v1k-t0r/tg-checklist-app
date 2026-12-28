@@ -198,6 +198,9 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
         header = body.get("header", False)
         if not isinstance(header, bool):
             abort(400, "header must be a boolean")
+        after = body.get("after")
+        if after is not None and not (isinstance(after, str) and ITEM_ID.fullmatch(after)):
+            abort(400, "after must be an item id, or null")
         now = utcnow()
         item = {
             "id": new_item_id(now),
@@ -207,7 +210,7 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
         } | ({"header": True} if header else {}) | change(now)
         check_new_list(list_id)
         limiter.reserve_writes(WRITES_PER_CHANGE)
-        if store.add_item(item):
+        if store.add_item(item, after):
             limiter.list_created(g.user_id)
         return jsonify(to_json(item)), 201
 
