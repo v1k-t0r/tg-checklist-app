@@ -1607,6 +1607,8 @@
 
   async function start() {
     if (!tg?.initData) return fatal(T.notTelegram);
+    // The microphone test (mic-test.html), for now: keeps Telegram's data in the hash.
+    if (tg.initDataUnsafe.start_param === 'mictest') return location.replace('/mic-test' + location.hash);
     tg.ready();
     tg.expand();
     // A link names the list; without one, the device's copy of My lists says which

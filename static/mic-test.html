@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microphone test</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { color-scheme: light dark; --bg: var(--tg-theme-secondary-bg-color, #efeff4); --card: var(--tg-theme-bg-color, #fff);
+          --text: var(--tg-theme-text-color, #000); --hint: var(--tg-theme-hint-color, #8e8e93);
+          --accent: var(--tg-theme-button-color, #2481cc); --on-accent: var(--tg-theme-button-text-color, #fff);
+          --ok: #2e9d4f; --bad: #d64545; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+         font: 16px/1.35 system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 22px; }
+  p { margin: 0 0 12px; color: var(--hint); }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 16px; background: var(--card); border-radius: 12px; overflow: hidden; }
+  td { padding: 8px 12px; border-top: 1px solid color-mix(in srgb, var(--hint) 25%, transparent); vertical-align: top; overflow-wrap: anywhere; }
+  tr:first-child td { border-top: 0; }
+  td:first-child { width: 45%; color: var(--hint); font-size: 14px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 600; cursor: pointer;
+           background: var(--accent); color: var(--on-accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  .row { display: flex; gap: 8px; margin-bottom: 16px; }
+  .row button + button { background: none; color: var(--accent); }
+  #level { display: block; width: 100%; height: 12px; margin-bottom: 16px; accent-color: var(--ok); }
+  #level[hidden] { display: none; }
+  textarea { box-sizing: border-box; width: 100%; height: 12em; padding: 8px; border: 0; border-radius: 10px;
+             background: var(--card); color: var(--text); font: 12px/1.4 ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Microphone test</h1>
+  <p>Checks what on-device dictation would need here. Tap <b>Test microphone</b>, allow access, say something, then send a screenshot or the copied report.</p>
+  <table id="checks"></table>
+  <div class="row">
+    <button id="test" type="button">Test microphone</button>
+    <button id="copy" type="button">Copy report</button>
+  </div>
+  <progress id="level" max="1" value="0" aria-label="Input level" hidden></progress>
+  <textarea id="report" readonly aria-label="Report"></textarea>
+</main>
+<script>
+  // Opened from the mini app with ?startapp=mictest (index.html sends it here). It
+  // reads nothing from the server and sends nothing anywhere: the report stays on screen.
+  const tg = window.Telegram?.WebApp;
+  const $ = id => document.getElementById(id);
+  const results = [];
+
+  function show(name, value, good) {
+    results.push([name, value]);
+    const row = $('checks').insertRow();
+    row.insertCell().textContent = name;
+    const cell = row.insertCell();
+    cell.textContent = value;
+    if (good !== undefined) cell.className = good ? 'ok' : 'bad';
+    $('report').value = results.map(([n, v]) => `${n}: ${v}`).join('\n');
+  }
+
+  const yes = (name, value) => show(name, value ? 'yes' : 'no', !!value);
+
+  // A module using one SIMD instruction (wasm-feature-detect's), and an empty one.
+  const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+  const EMPTY = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+
+  async function environment() {
+    show('Telegram', tg ? `${tg.platform} ${tg.version}` : 'not in Telegram', !!tg);
+    show('Browser', navigator.userAgent);
+    show('CPU threads', String(navigator.hardwareConcurrency || '?'));
+    if (navigator.deviceMemory) show('Memory', navigator.deviceMemory + ' GB or more');
+    yes('Secure context', isSecureContext);
+    yes('Cross-origin isolated (threads)', window.crossOriginIsolated);
+    yes('WebAssembly', typeof WebAssembly === 'object');
+    if (typeof WebAssembly === 'object') {
+      yes('WebAssembly SIMD', WebAssembly.validate(SIMD));
+      try {
+        await WebAssembly.compile(EMPTY);
+        yes('WebAssembly allowed by the page', true);
+      } catch (e) {
+        show('WebAssembly allowed by the page', 'no: ' + e.message, false);
+      }
+    }
+    yes('Audio worklets', window.AudioWorkletNode);
+    yes('getUserMedia', navigator.mediaDevices?.getUserMedia);
+    try {
+      const state = (await navigator.permissions.query({ name: 'microphone' })).state;
+      show('Microphone permission', state, state !== 'denied');
+    } catch {
+      show('Microphone permission', "can't tell");
+    }
+  }
+
+  async function testMic() {
+    $('test').disabled = true;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      show('Microphone', `refused: ${e.name}${e.message ? ' (' + e.message + ')' : ''}`, false);
+      $('test').disabled = false;
+      return;
+    }
+    const track = stream.getAudioTracks()[0];
+    const settings = track.getSettings?.() || {};
+    show('Microphone', 'allowed' + (track.label ? ': ' + track.label : ''), true);
+    show('Mic sample rate', settings.sampleRate ? settings.sampleRate + ' Hz' : '?');
+    // 5 s of the input's level: silence throughout means the stream is empty.
+    const ctx = new AudioContext();
+    await ctx.resume();
+    show('Audio sample rate', ctx.sampleRate + ' Hz');
+    const analyser = ctx.createAnalyser();
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    $('level').hidden = false;
+    const end = performance.now() + 5000;
+    await new Promise(done => {
+      (function frame() {
+        analyser.getFloatTimeDomainData(data);
+        const rms = Math.sqrt(data.reduce((s, x) => s + x * x, 0) / data.length);
+        peak = Math.max(peak, rms);
+        $('level').value = Math.min(1, rms * 8);
+        if (performance.now() < end) requestAnimationFrame(frame); else done();
+      })();
+    });
+    track.stop();
+    await ctx.close();
+    $('level').hidden = true;
+    show('Heard sound', peak > 0.01 ? `yes (peak ${peak.toFixed(3)})` : `no (peak ${peak.toFixed(4)})`, peak > 0.01);
+    $('test').disabled = false;
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText($('report').value);
+      tg?.showAlert?.('Copied.');
+    } catch {
+      $('report').select(); // copy it by hand
+    }
+  }
+
+  tg?.ready();
+  tg?.expand();
+  $('test').onclick = testMic;
+  $('copy').onclick = copy;
+  environment();
+</script>
+</body>
+</html>

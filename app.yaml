@@ -30,7 +30,7 @@ handlers:
     # <script> and <style>; when they change, it prints the new ones.
     # frame-ancestors: Telegram Web shows Mini Apps in a frame.
     http_headers:
-      Content-Security-Policy: "default-src 'none'; script-src 'sha256-DfZ6suslrP0U8tmYQv/bfoP/Jb/l3tqymhvxAu955Yw=' https://telegram.org; style-src 'sha256-TWBTvNco/ztTut+DNSnzmCT27+lflrV8RRZ/4TGBDM0='; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
+      Content-Security-Policy: "default-src 'none'; script-src 'sha256-94Ass1OiAxEQ7Q3D/N2JoL++Pd+tvYEo9N412oiUYZc=' https://telegram.org; style-src 'sha256-TWBTvNco/ztTut+DNSnzmCT27+lflrV8RRZ/4TGBDM0='; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
       Strict-Transport-Security: max-age=31536000
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer

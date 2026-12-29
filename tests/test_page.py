@@ -66,7 +66,9 @@ def browser():
         error = None
         for option in options:
             try:
-                browser = p.chromium.launch(**option)
+                # A fake microphone (a beeping tone) for the microphone test.
+                browser = p.chromium.launch(args=["--use-fake-device-for-media-stream",
+                                                  "--use-fake-ui-for-media-stream"], **option)
                 break
             except playwright_api.Error as e:
                 error = e
@@ -376,6 +378,33 @@ def test_section_adds_its_first_item(app, store):
     order = [i["text"] for i in store.list_items(LIST, store.orders[LIST])]
     assert order == ["Food", "milk", "Home", "tea", "soap"]
     assert page.locator("#list .item-entry").count() == 0
+
+
+def test_mic_test_opens_from_the_mini_app(browser, server):
+    """?startapp=mictest opens the microphone test, which hears Chromium's fake microphone."""
+    a = App(browser, server, start_param="mictest")
+    a.context.close()
+    a.context = browser.new_context(viewport={"width": 360, "height": 740}, permissions=["microphone"])
+    stub = TELEGRAM_STUB.replace("OPTIONS", json.dumps({"initData": "x", "user": ME, "startParam": "mictest",
+                                                         "version": "8.0", "platform": "android"}))
+    a.context.route("https://telegram.org/js/telegram-web-app.js",
+                    lambda route, _: route.fulfill(body=stub, content_type="text/javascript"))
+    page = a.page = a.context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+    page.goto(server + "/")
+    page.wait_for_url(server + "/mic-test")
+    until(lambda: "Microphone permission" in page.input_value("#report"))
+    assert "WebAssembly allowed by the page: yes" in page.input_value("#report")
+    page.click("#test")
+    until(lambda: "Heard sound" in page.input_value("#report"), timeout=10)
+    report = page.input_value("#report")
+    assert "Microphone: allowed" in report, report
+    if os.environ.get("SCREENSHOT"):
+        page.screenshot(path=os.environ["SCREENSHOT"], full_page=True)
+    a.context.close()
+    assert not errors, errors
 
 
 def test_list_total_shows_once_a_section_has_bills(app, store):

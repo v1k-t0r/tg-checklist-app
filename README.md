@@ -95,6 +95,7 @@ Messages you might see:
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
 | `README.ru.md` | Usage in Russian, which the app's **How to use** opens for Russian users |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
+| `static/mic-test.html` | A check of what on-device dictation needs (microphone, WebAssembly), served by the app at `/mic-test`; the mini app opens it with `?startapp=mictest` |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |
