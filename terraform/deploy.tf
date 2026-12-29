@@ -4,6 +4,8 @@
 locals {
   deploy_ref      = "refs/heads/${var.github_branch}"
   deploy_workflow = "${var.github_repository}/.github/workflows/deploy.yml@${local.deploy_ref}"
+  # Deletes the preview; on master only, like deploy_workflow.
+  preview_stop_workflow = "${var.github_repository}/.github/workflows/preview-stop.yml@${local.deploy_ref}"
 }
 
 resource "google_iam_workload_identity_pool" "github" {
@@ -80,10 +82,11 @@ resource "google_service_account_iam_member" "deploy_acts_as_app" {
 }
 
 # Previews: deploy.yml run by hand on any other branch deploys the version "preview",
-# which never gets traffic. A pool and account of its own, so a branch's workflow
-# (which its author controls) can neither sign in as github-deploy nor move traffic:
-# github-preview has no appengine.serviceAdmin. Only the repository's owner can start
-# one, so Dependabot's and anyone else's branches can't.
+# which never gets traffic, and preview-stop.yml run by hand on master deletes it. A
+# pool and account of their own, so a branch's workflow (which its author controls) can
+# neither sign in as github-deploy nor move traffic: github-preview has no
+# appengine.serviceAdmin. Only the repository's owner can start either, so Dependabot's
+# and anyone else's branches can't.
 resource "google_iam_workload_identity_pool" "github_preview" {
   workload_identity_pool_id = "github-preview"
   display_name              = "GitHub Actions previews"
@@ -106,9 +109,11 @@ resource "google_iam_workload_identity_pool_provider" "github_preview" {
     "assertion.repository == '${var.github_repository}'",
     "assertion.actor_id == '${var.github_owner_id}'",
     "assertion.event_name == 'workflow_dispatch'",
-    "assertion.ref.startsWith('refs/heads/')",
-    "assertion.ref != '${local.deploy_ref}'",
-    "assertion.workflow_ref == '${var.github_repository}/.github/workflows/deploy.yml@' + assertion.ref",
+    # deploy.yml on a branch other than master, or preview-stop.yml on master.
+    "(${join(" || ", [
+      "(assertion.ref.startsWith('refs/heads/') && assertion.ref != '${local.deploy_ref}' && assertion.workflow_ref == '${var.github_repository}/.github/workflows/deploy.yml@' + assertion.ref)",
+      "assertion.workflow_ref == '${local.preview_stop_workflow}'",
+    ])})",
   ])
 
   oidc {

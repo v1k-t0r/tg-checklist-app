@@ -16,6 +16,7 @@ on:
       - .github/workflows/dast.yml
       - .github/workflows/pins.yml
       - .github/workflows/release-notes.yml
+      - .github/workflows/preview-stop.yml
       - ".github/scripts/**"
       - ".github/rulesets/**"
   # Pull requests (Dependabot's among them) get test and scan only: the later jobs
@@ -195,6 +196,7 @@ jobs:
   # stays the same (terraform output preview_url, registered once as a second Mini App).
   # It signs in as github-preview, which can't move traffic whatever the branch's
   # workflow says (terraform/deploy.tf). It uses the live app's Firestore and bot token.
+  # "Stop preview" (preview-stop.yml) deletes it.
   preview:
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
     needs: [test, scan]
@@ -202,8 +204,27 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      actions: read # count the recent previews
       id-token: write # request the OIDC token
     steps:
+      # Each preview is a build, an image (terraform/images.tf keeps the newest 3) and
+      # instance hours. Counted: this workflow's runs by hand on other branches in the
+      # last 24 hours, however they ended but cancelled, this one aside.
+      - name: Check the daily preview limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT: ${{ vars.PREVIEW_DEPLOYS_PER_DAY || 5 }}
+        run: |
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          n=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs" \
+                -f event=workflow_dispatch -f created=">=$since" -f per_page=100 \
+                --jq "[.workflow_runs[] | select(.head_branch != \"master\" and .id != $GITHUB_RUN_ID
+                       and .conclusion != \"cancelled\")] | length")
+          echo "$n of $LIMIT previews in the last 24 hours"
+          if [ "$n" -ge "$LIMIT" ]; then
+            echo "::error::Over the limit of $LIMIT previews a day (repository variable PREVIEW_DEPLOYS_PER_DAY)"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

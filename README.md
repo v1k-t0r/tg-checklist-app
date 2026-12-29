@@ -268,10 +268,17 @@ Telegram, register that URL once as a second Mini App of the bot (BotFather's `/
 short name `preview`, say) and open `https://t.me/<bot>/preview`, with `?startapp=<listId>`
 for a list. It shares the live app's Firestore and bot token: its lists are real lists.
 
-It signs in through a pool of its own, as `github-preview`, which has the roles above but
+At most 5 previews a day (repository variable `PREVIEW_DEPLOYS_PER_DAY`): the preview job
+counts the workflow's runs by hand on other branches in the last 24 hours, cancelled ones
+aside, and fails past the limit. **Actions > Stop preview > Run workflow** (on `master`;
+`.github/workflows/preview-stop.yml`) deletes the preview, so nothing of it runs or answers
+until the next one.
+
+Both sign in through a pool of their own, as `github-preview`, which has the roles above but
 `appengine.serviceAdmin` and `cloudscheduler.admin`. So it can't move traffic or change cron
-jobs, even if the branch's copy of `deploy.yml` tries to. Only a run started by hand by the
-repository's owner can sign in, so Dependabot's branches and anyone else's can't. Set
+jobs, even if the branch's copy of `deploy.yml` tries to. Only `deploy.yml` on a branch
+other than `master`, or `preview-stop.yml` on `master`, in a run started by hand by the
+repository's owner, can sign in, so Dependabot's branches and anyone else's can't. Set
 `GCP_PREVIEW_WIF_PROVIDER` and `GCP_PREVIEW_SA` from `terraform output github_variables`.
 
 ## Operations

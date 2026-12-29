@@ -38,7 +38,9 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
   scans it, then deploys it as version `preview` (replacing the last; no traffic, no
   instance kept, kept by `master` deploys) as `github-preview`, which can't move traffic.
   In Telegram it's a second Mini App on its URL (`terraform output preview_url`); it uses the
-  live Firestore and bot token. See README.md "Previews from a branch".
+  live Firestore and bot token. At most `PREVIEW_DEPLOYS_PER_DAY` (default 5) a day; the
+  "Stop preview" workflow (`preview-stop.yml`, run on `master`) deletes it. See README.md
+  "Previews from a branch".
 - Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
   the same workflow's test and scan jobs only, whatever they change; merging one deploys it.
 - The `master` ruleset (`.github/rulesets/master.json`, imported in Settings > Rules) makes

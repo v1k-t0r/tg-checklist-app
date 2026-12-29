@@ -1,0 +1,44 @@
+name: Stop preview
+
+# Run by hand (Actions > Stop preview > Run workflow, on master): deletes the version
+# "preview" that deploy.yml's preview job deploys, so nothing of it is left running or
+# reachable. Its URL answers 404 until the next preview. Only on master, and only as
+# github-preview, which can delete versions without traffic and nothing that serves
+# (terraform/deploy.tf).
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# deploy.yml's previews' group: waits for a preview deploy in progress, then deletes it.
+concurrency:
+  group: preview
+  cancel-in-progress: false
+
+jobs:
+  stop:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # request the OIDC token
+    steps:
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_PREVIEW_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_PREVIEW_SA }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # traffic_split=0: never the serving version, should one ever be named preview.
+      - name: Delete the preview version
+        run: |
+          gone=$(gcloud app versions list --service=default \
+            --filter="id=preview AND traffic_split=0" --format='value(id)')
+          if [ -n "$gone" ]; then
+            gcloud app versions delete preview --service=default --quiet
+            echo "Deleted the preview version." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "There was no preview to delete." >> "$GITHUB_STEP_SUMMARY"
+          fi
