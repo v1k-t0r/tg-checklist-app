@@ -11,6 +11,7 @@ on:
     paths:
       - CHANGELOG.md
       - .github/workflows/release-notes.yml
+      - .github/scripts/release_notes.py
   workflow_dispatch:
 
 permissions: {}
@@ -32,8 +33,7 @@ jobs:
         run: |
           prev=""
           for tag in $(gh release list --limit 1000 --json tagName --jq '.[].tagName' | sort -V); do
-            awk -v v="${tag#v}" '/^## / { on = ($2 == v); next } on' CHANGELOG.md |
-              sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
+            python3 .github/scripts/release_notes.py "${tag#v}" > "$RUNNER_TEMP/notes.md"
             if [ -s "$RUNNER_TEMP/notes.md" ]; then
               {
                 cat "$RUNNER_TEMP/notes.md"

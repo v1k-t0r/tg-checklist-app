@@ -107,7 +107,7 @@ Messages you might see:
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
 | `CHANGELOG.md` | What changed in each version, for users; each section is its GitHub release's notes |
-| `.github/workflows/release-notes.yml` | When `CHANGELOG.md` changes, brings every release's notes in line with it |
+| `.github/workflows/release-notes.yml` | When `CHANGELOG.md` changes, brings every release's notes in line with it, from `.github/scripts/release_notes.py` (a version's section, its wrapped lines joined) |
 | `requirements.in`, `requirements-dev.in` | The packages the app and its tests need, as version ranges |
 | `requirements.txt`, `requirements-dev.txt` | Exact versions with hashes, generated from the `.in` files; App Engine installs `requirements.txt` |
 | `terraform/` | Google Cloud setup |

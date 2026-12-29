@@ -266,7 +266,7 @@ jobs:
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "$tag is already released"
           else
-            awk -v v="$(cat VERSION)" '/^## / { on = ($2 == v); next } on' CHANGELOG.md | sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
+            python3 .github/scripts/release_notes.py "$(cat VERSION)" > "$RUNNER_TEMP/notes.md"
             gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
           fi
 
