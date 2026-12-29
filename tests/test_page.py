@@ -378,6 +378,30 @@ def test_section_adds_its_first_item(app, store):
     assert page.locator("#list .item-entry").count() == 0
 
 
+def test_list_total_shows_once_a_section_has_bills(app, store):
+    add(store, LIST, "Food", header=True, bills=[{"id": "1" * 16, "amount": 1250}])
+    add(store, LIST, "milk")
+    home = add(store, LIST, "Home", header=True)["id"]
+    page = app().open().page
+    page.locator("#list li .text", has_text="milk").wait_for()
+    assert page.locator("#spent").text_content() == "Total spent €12.50"
+    page.get_by_role("button", name="Add an amount to section Home").click()
+    page.fill("#list .amount-entry input", "3,05")
+    page.press("#list .amount-entry input", "Enter")
+    assert page.locator("#spent").text_content() == "Total spent €15.55"  # before the server answers
+    until(lambda: store.items[home].get("bills"))
+    page.wait_for_timeout(200)
+    assert page.locator("#spent").text_content() == "Total spent €15.55"
+
+
+def test_list_total_is_hidden_without_bills(app, store):
+    add(store, LIST, "Food", header=True)
+    add(store, LIST, "milk")
+    page = app().open().page
+    page.locator("#list li .text", has_text="milk").wait_for()
+    assert page.locator("#spent").is_hidden()
+
+
 @pytest.mark.parametrize("confirm", [True, False])
 def test_duplicate_asks_first(app, store, confirm):
     add(store, LIST, "milk")

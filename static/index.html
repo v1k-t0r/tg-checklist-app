@@ -31,6 +31,9 @@
   #rename-form { flex: 1; min-width: 0; margin: 0; }
   #rename-form input { padding: 4px 10px; font-size: 22px; font-weight: bold; }
   #rename-form input::placeholder { font-size: 16px; font-weight: normal; }
+  /* Share, with what the list's sections have spent under it once any has a bill */
+  #side { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  #spent { color: var(--hint); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   button, input { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; }
   .primary { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 9px 16px; font-weight: 600; }
@@ -154,7 +157,10 @@
     <form id="rename-form" hidden>
       <input id="name-input" maxlength="100" placeholder="Name this list to enable sharing" aria-label="List name" data-t-placeholder="nameToShare" data-t-label="listName" autocomplete="off" enterkeyhint="done">
     </form>
-    <button id="share" class="primary" type="button" data-t="share">Share</button>
+    <div id="side">
+      <button id="share" class="primary" type="button" data-t="share">Share</button>
+      <span id="spent" hidden></span>
+    </div>
   </header>
   <form id="form">
     <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" data-t-placeholder="addItem" data-t-label="newItem" autocomplete="off" enterkeyhint="done">
@@ -249,6 +255,7 @@
       renameList: 'Rename list',
       nameToShare: 'Name this list to enable sharing',
       shareNeedsName: 'Name the list to share it',
+      spent: total => `Total spent ${total}`,
       listName: 'List name',
       share: 'Share',
       addItem: 'Add an item',
@@ -341,6 +348,7 @@
       renameList: 'Переименовать список',
       nameToShare: 'Назовите список, чтобы им поделиться',
       shareNeedsName: 'Назовите список, чтобы им поделиться',
+      spent: total => `Итого ${total}`,
       listName: 'Название списка',
       share: 'Поделиться',
       addItem: 'Добавить пункт',
@@ -457,7 +465,7 @@
     stopped = true;
     clearTimeout(timer);
     showStatus(msg);
-    $('list').hidden = $('form').hidden = $('share').hidden = $('rename-form').hidden = $('menu').hidden = true;
+    $('list').hidden = $('form').hidden = $('share').hidden = $('spent').hidden = $('rename-form').hidden = $('menu').hidden = true;
     $('title').hidden = false;
     $('rename').disabled = true;
     $('empty').hidden = $('actions').hidden = $('gone').hidden = true;
@@ -512,6 +520,12 @@
     // Shared messages carry the name, so a list needs one before it's shared.
     $('share').disabled = !name;
     $('share').title = name ? '' : T.shareNeedsName;
+    // The list's total, once a section has a bill or an amount.
+    const bills = items.flatMap(item => item.bills || []);
+    $('spent').hidden = deleted || !bills.length;
+    if (bills.length) {
+      $('spent').textContent = T.spent(money(bills.reduce((sum, b) => sum + b.amount, 0)));
+    }
     $('gone').hidden = !deleted;
     $('gone-text').textContent = deletedBy ? T.deletedBy(deletedBy) : T.deleted;
     // Only lists that exist on the server can be deleted.
