@@ -123,6 +123,7 @@
   #spent { margin: 10px 14px 0; text-align: right; color: var(--hint); }
   #spent strong { color: var(--text); font-variant-numeric: tabular-nums; }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
+  #empty p { margin: 0; }
   #actions { display: flex; justify-content: space-between; margin-top: 8px; }
   #actions button { padding: 10px 4px; color: var(--danger); }
   #actions #add-section, #actions #duplicate, #actions #scan-section { color: var(--accent); }
@@ -144,8 +145,12 @@
   #my-lists button:disabled { visibility: hidden; }
   #lists > .primary { display: block; margin: 12px auto 0; }
   #home-screen { display: block; margin: 16px auto 0; padding: 8px; color: var(--accent); font-size: 15px; }
-  #privacy { display: block; margin: 24px auto 0; color: var(--hint); font-size: 14px; }
-  #version { margin: 4px 0 0; text-align: center; color: var(--hint); font-size: 12px; }
+  /* How to use, the privacy policy and the version, on one line, a dot between them */
+  #about { display: flex; white-space: nowrap; justify-content: center; align-items: baseline; margin: 24px 0 0;
+           color: var(--hint); font-size: 13px; }
+  #about button { padding: 4px 0; color: inherit; }
+  #about > :not([hidden]) ~ :not([hidden])::before { content: '·'; margin: 0 6px; }
+  #empty .help { margin-top: 4px; padding: 6px; color: var(--accent); }
 </style>
 </head>
 <body>
@@ -168,7 +173,10 @@
     <li><div class="bone"></div></li><li><div class="bone"></div></li><li><div class="bone"></div></li>
   </ul>
   <p id="spent" hidden></p>
-  <p id="empty" hidden data-t="empty">Nothing here yet. Add the first item.</p>
+  <div id="empty" hidden>
+    <p data-t="empty">Nothing here yet. Add the first item.</p>
+    <button class="help" type="button" data-t="howTo">How to use</button>
+  </div>
   <div id="actions" hidden>
     <span class="add">
       <button id="add-section" type="button" data-t="newSection">Add section</button>
@@ -186,8 +194,11 @@
     <ul id="my-lists"></ul>
     <button id="add-list" class="primary" type="button" data-t="newList">New list</button>
     <button id="home-screen" type="button" data-t="homeScreen" hidden>Add to home screen</button>
-    <button id="privacy" type="button" data-t="privacy">Privacy policy</button>
-    <p id="version" hidden></p>
+    <p id="about">
+      <button class="help" type="button" data-t="howTo">How to use</button>
+      <button id="privacy" type="button" data-t="privacy">Privacy policy</button>
+      <button id="version" type="button" hidden></button>
+    </p>
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -207,6 +218,8 @@
   const BOT = 'V1KListBot';
   const APP = 'checklist';
   const POLL_MS = 5000;
+  // How to use the app: README's Usage, in Russian in README.ru.md; the version opens its release.
+  const HELP = 'https://github.com/v1k-t0r/tg-checklist-app';
 
   const tg = window.Telegram?.WebApp;
   const $ = id => document.getElementById(id);
@@ -270,6 +283,7 @@
       homeScreen: 'Add to home screen',
       addedHomeScreen: 'Added to home screen',
       privacy: 'Privacy policy',
+      howTo: 'How to use',
       billTitle: 'New section from a bill',
       sectionName: 'Section name',
       cancel: 'Cancel',
@@ -362,7 +376,8 @@
       newList: 'Новый список',
       homeScreen: 'Добавить на главный экран',
       addedHomeScreen: 'Добавлено на главный экран',
-      privacy: 'Политика конфиденциальности',
+      privacy: 'Конфиденциальность', // short enough for the menu's last line
+      howTo: 'Как пользоваться',
       billTitle: 'Новый раздел по чеку',
       sectionName: 'Название раздела',
       cancel: 'Отмена',
@@ -1502,7 +1517,9 @@
     try {
       const res = await fetch('/version');
       if (!res.ok) throw new Error(res.status);
-      $('version').textContent = 'v' + (await res.json()).version;
+      const tag = 'v' + (await res.json()).version;
+      $('version').textContent = tag;
+      $('version').onclick = () => tg.openLink(`${HELP}/releases/tag/${tag}`);
       $('version').hidden = false;
     } catch { versionShown = false; }
   }
@@ -1624,6 +1641,8 @@
     tg.onEvent('homeScreenAdded', () => { $('home-screen').hidden = true; toast(T.addedHomeScreen); });
     checkHomeScreen();
     $('privacy').onclick = () => tg.openLink(location.origin + '/privacy');
+    for (const help of document.querySelectorAll('.help'))
+      help.onclick = () => tg.openLink(LANG === 'ru' ? HELP + '/blob/master/README.ru.md' : HELP + '#usage');
     tg.BackButton?.onClick(closeLists);
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;

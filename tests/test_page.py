@@ -467,3 +467,25 @@ def test_page_weight():
     with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), "rb") as f:
         size = len(gzip.compress(f.read()))
     assert size < 24_000, f"index.html is {size} bytes gzipped"
+
+
+@pytest.mark.parametrize("lang, url", [
+    ("en", "https://github.com/v1k-t0r/tg-checklist-app#usage"),
+    ("ru", "https://github.com/v1k-t0r/tg-checklist-app/blob/master/README.ru.md"),
+])
+def test_how_to_use_opens_usage_in_the_users_language(app, store, lang, url):
+    page = app(lang=lang).open().page
+    page.locator("#empty .help").click()
+    page.click("#menu")
+    page.locator("#about .help").click()
+    assert page.evaluate("window.__tg.opened") == [url, url]
+
+
+def test_version_opens_its_release(app, store):
+    page = app().open().page
+    page.click("#menu")
+    page.locator("#version").click()
+    with open(os.path.join(os.path.dirname(__file__), "..", "VERSION"), encoding="utf-8") as f:
+        tag = "v" + f.read().strip()
+    assert page.evaluate("window.__tg.opened") == [
+        f"https://github.com/v1k-t0r/tg-checklist-app/releases/tag/{tag}"]

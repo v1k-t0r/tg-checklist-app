@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 Telegram Mini App shared checklist: Flask on App Engine standard, Firestore, one static
-`static/index.html`. README.md covers usage, layout, setup and the API.
+`static/index.html`. README.md covers usage, layout, setup and the API; README.ru.md is its
+Usage in Russian (the app's "How to use" links to both): keep it in step with Usage.
 
 ## Testing
 

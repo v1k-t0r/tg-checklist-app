@@ -5,6 +5,8 @@ standard, Firestore storage, and a single static `index.html`.
 
 ## Usage
 
+English | [Русский](README.ru.md)
+
 Open [t.me/V1KListBot/checklist](https://t.me/V1KListBot/checklist) in Telegram.
 
 The app is in Russian if your Telegram is, and in English otherwise; so is the message
@@ -66,7 +68,9 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
 - **Home screen shortcut:** **Add to home screen** in the <img src="branding/icons/menu.svg" height="16" alt="☰"> menu puts a shortcut to the app on
   the phone's home screen, where Telegram supports that (Android does). It opens your last
   list. The button goes once the shortcut is there.
-- **Privacy policy and version:** at the bottom of the <img src="branding/icons/menu.svg" height="16" alt="☰"> menu (the policy is at `/privacy`).
+- **How to use, privacy policy and version:** at the bottom of the <img src="branding/icons/menu.svg" height="16" alt="☰"> menu (the policy is at `/privacy`).
+  The version opens its GitHub release. **How to use** opens this section (in Russian, [README.ru.md](README.ru.md)); an empty list
+  links to it too.
 
 Anyone with the link can edit the list, so share it only with people you trust. They also see
 your Telegram @username (or first name, if you have none) on the changes you make. There is
@@ -89,6 +93,7 @@ Messages you might see:
 | Path | Contents |
 | --- | --- |
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
+| `README.ru.md` | Usage in Russian, which the app's **How to use** opens for Russian users |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |

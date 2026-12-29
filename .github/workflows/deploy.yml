@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths-ignore:
       - README.md
+      - README.ru.md
       - CLAUDE.md
       - ".claude/**"
       - "terraform/**"
