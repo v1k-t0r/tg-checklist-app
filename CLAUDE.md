@@ -46,7 +46,10 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
 - To retry a failed deploy, use "Re-run all jobs", not "Re-run failed jobs": cleanup has
   already deleted the version, and the ZAP job now fails if it's gone.
 - `VERSION` is the semver; the first deploy of a new one tags `vX.Y.Z` and makes a GitHub
-  release. Bump it only when asked (patch: fixes, minor: features, major: breaking).
+  release. Bump it only when asked (patch: fixes, minor: features, major: breaking). A bump
+  adds the version's section to `CHANGELOG.md`, newest first: what changed for the app's
+  users, in plain English (behind-the-scenes changes in a line). It's the release's notes, and
+  a test fails without it; `release-notes.yml` copies later edits of it to the releases.
 
 ## Rules
 

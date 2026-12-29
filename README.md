@@ -106,6 +106,8 @@ Messages you might see:
 | `app.yaml` | App Engine settings: one F1 instance, always on; the page's security headers |
 | `cron.yaml` | Daily job deleting lists unchanged for 12 months |
 | `VERSION` | The app's version (semver), shown in the ☰ menu and at `/version` |
+| `CHANGELOG.md` | What changed in each version, for users; each section is its GitHub release's notes |
+| `.github/workflows/release-notes.yml` | When `CHANGELOG.md` changes, brings every release's notes in line with it |
 | `requirements.in`, `requirements-dev.in` | The packages the app and its tests need, as version ranges |
 | `requirements.txt`, `requirements-dev.txt` | Exact versions with hashes, generated from the `.in` files; App Engine installs `requirements.txt` |
 | `terraform/` | Google Cloud setup |
@@ -199,6 +201,20 @@ instance running. List versions with `gcloud app versions list` and delete old o
 2. Set `BOT` (username without `@`) and `APP` (short name) at the top of the script in
    `static/index.html`, and `MINI_APP_LINK` (`https://t.me/<bot>/<app>`) in `app.yaml`,
    then deploy again.
+3. Set the bot's description, which an empty chat with the bot shows: a default one, and a
+   Russian one for Telegram in Russian, each with its "How to use" link (point them at your
+   repo). In BotFather: **Edit Bot** > **Edit Description**, once for the default and once
+   more with Russian chosen as the language. This bot's are:
+
+   > A shared checklist in Telegram: items, sections and bills, kept together with everyone
+   > you send the link to.
+   >
+   > How to use: https://github.com/v1k-t0r/tg-checklist-app#usage
+
+   > Общий список в Telegram: пункты, разделы и чеки, которые вы ведёте вместе с теми, кому
+   > отправили ссылку.
+   >
+   > Как пользоваться: https://github.com/v1k-t0r/tg-checklist-app/blob/master/README.ru.md
 
 The app is now at `https://t.me/<bot>/<app>`. **Share** has the bot prepare a message
 (`savePreparedInlineMessage`) whose button opens `https://t.me/<bot>/<app>?startapp=<listId>`,
@@ -250,9 +266,11 @@ bucket and the image repository). Push access to `master` still means access to 
   `gcloud secrets versions add bot-token --data-file=-` and redeploy (Actions > Deploy > Run
   workflow). The token is read at startup.
 - **Release a version:** bump `VERSION` (`MAJOR.MINOR.PATCH`: patch for fixes, minor for
-  features, major for changes that break existing lists or the API) in the commit and push.
+  features, major for changes that break existing lists or the API) and add its section to
+  `CHANGELOG.md` (`## X.Y.Z`, newest first; a test fails without it) in the commit, and push.
   The first successful deploy of a new version tags that commit `vX.Y.Z` and creates a GitHub
-  release with generated notes. Pushes without a bump still deploy, under the same version.
+  release: that section, then GitHub's generated notes. Pushes without a bump still deploy,
+  under the same version.
 - **Cron:** each deploy also deploys `cron.yaml`, after moving traffic. Check runs with
   `gcloud logging read 'resource.type="gae_app" AND httpRequest.requestUrl:"/cron/"' --limit 5`.
 - **Change a limit:** set it in `app.yaml` `env_variables` (see [Abuse limits](#abuse-limits))

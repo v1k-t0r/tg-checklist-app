@@ -1,0 +1,50 @@
+name: Release notes
+
+# Every release's notes from its CHANGELOG.md section, then GitHub's generated notes (pull
+# requests, compare link), as deploy.yml's promote first writes them. Runs when the
+# changelog changes, so a fixed or added section reaches its release; releases without a
+# section, and those already up to date, are left alone. A new version's release is made by
+# promote, after this has run for the same push.
+on:
+  push:
+    branches: [master]
+    paths:
+      - CHANGELOG.md
+      - .github/workflows/release-notes.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # edit releases
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update the releases' notes from CHANGELOG.md
+        run: |
+          prev=""
+          for tag in $(gh release list --limit 1000 --json tagName --jq '.[].tagName' | sort -V); do
+            awk -v v="${tag#v}" '/^## / { on = ($2 == v); next } on' CHANGELOG.md |
+              sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
+            if [ -s "$RUNNER_TEMP/notes.md" ]; then
+              {
+                cat "$RUNNER_TEMP/notes.md"
+                echo
+                gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$tag" \
+                  ${prev:+-f previous_tag_name="$prev"} --jq .body
+              } > "$RUNNER_TEMP/body.md"
+              if [ "$(gh release view "$tag" --json body --jq .body)" != "$(cat "$RUNNER_TEMP/body.md")" ]; then
+                gh release edit "$tag" --notes-file "$RUNNER_TEMP/body.md"
+                echo "$tag: updated"
+              fi
+            fi
+            prev="$tag"
+          done
