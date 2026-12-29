@@ -224,13 +224,13 @@ and sends it with `Telegram.WebApp.shareMessage`. Without `MINI_APP_LINK`, on Te
 
 ### 5. Deploy from GitHub Actions
 
-Set the three values from `terraform output github_variables` under **Settings > Secrets and
+Set the values from `terraform output github_variables` under **Settings > Secrets and
 variables > Actions > Variables**. There is no key to store: GitHub's OIDC token is exchanged
 for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except those that change only
 the paths in its `paths-ignore`: docs, Terraform, branding and the other workflows) or
-manually; on every pull request, Dependabot's among them, it only tests and scans.
+manually (on another branch, as a preview: see below); on every pull request, Dependabot's among them, it only tests and scans.
 The `master` ruleset (`.github/rulesets/master.json`; import it under **Settings > Rules >
 Rulesets > New ruleset > Import a ruleset**) lets a pull request merge only by squashing,
 once those checks and CodeQL pass, and requires signed commits. Repository admins bypass
@@ -257,6 +257,22 @@ The last role is the powerful one: deployed code has all permissions of the app'
 App Engine gives that account the project-wide `Editor` role; `terraform/app_account.tf`
 replaces it with what the app and its builds need (Firestore, the bot token, logs, the staging
 bucket and the image repository). Push access to `master` still means access to the app's data.
+
+#### Previews from a branch
+
+**Actions > Deploy > Run workflow** on a branch other than `master` tests and scans it,
+then deploys it as the version `preview`, replacing the last one. It never gets traffic and
+keeps no instance running (`min_instances: 0`), so an idle preview costs nothing; `master`
+deploys keep it. Its URL stays the same: `terraform output preview_url`. To open it in
+Telegram, register that URL once as a second Mini App of the bot (BotFather's `/newapp`,
+short name `preview`, say) and open `https://t.me/<bot>/preview`, with `?startapp=<listId>`
+for a list. It shares the live app's Firestore and bot token: its lists are real lists.
+
+It signs in through a pool of its own, as `github-preview`, which has the roles above but
+`appengine.serviceAdmin` and `cloudscheduler.admin`. So it can't move traffic or change cron
+jobs, even if the branch's copy of `deploy.yml` tries to. Only a run started by hand by the
+repository's owner can sign in, so Dependabot's branches and anyone else's can't. Set
+`GCP_PREVIEW_WIF_PROVIDER` and `GCP_PREVIEW_SA` from `terraform output github_variables`.
 
 ## Operations
 

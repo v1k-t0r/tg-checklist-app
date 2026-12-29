@@ -30,9 +30,15 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
 
 - Pushing to `master` deploys: GitHub Actions tests and scans while it deploys version
   `r<run>-<attempt>` without traffic, then (all passed) moves all traffic to it and deletes
-  the other versions; a failed test deletes the new version instead. A push that changes
-  only paths in `deploy.yml`'s `paths-ignore` doesn't deploy: docs, `.claude/`, `terraform/`,
-  `branding/` and most of `.github/` (scripts, rulesets, the other workflows, Dependabot).
+  the other versions but `preview`; a failed test deletes the new version instead. A push
+  that changes only paths in `deploy.yml`'s `paths-ignore` doesn't deploy: docs, `.claude/`,
+  `terraform/`, `branding/` and most of `.github/` (scripts, rulesets, the other workflows,
+  Dependabot).
+- Run by hand (Actions > Deploy > Run workflow) on another branch, the workflow tests and
+  scans it, then deploys it as version `preview` (replacing the last; no traffic, no
+  instance kept, kept by `master` deploys) as `github-preview`, which can't move traffic.
+  In Telegram it's a second Mini App on its URL (`terraform output preview_url`); it uses the
+  live Firestore and bot token. See README.md "Previews from a branch".
 - Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
   the same workflow's test and scan jobs only, whatever they change; merging one deploys it.
 - The `master` ruleset (`.github/rulesets/master.json`, imported in Settings > Rules) makes

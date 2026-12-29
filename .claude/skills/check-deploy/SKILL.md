@@ -37,8 +37,9 @@ description: Check that the latest push to master deployed to App Engine and is 
      needs a login, so it can't be done from here. Pushing a new commit also works.
    Say which run, job and step failed, with the error and the link.
 3. **Versions:** `gcloud app versions list --service=default`. Expect exactly one version,
-   `r<run number>-<attempt>` of the attempt that ran `deploy`, at traffic 1.00 and SERVING.
-   Extra versions cost money (`min_instances: 1`).
+   `r<run number>-<attempt>` of the attempt that ran `deploy`, at traffic 1.00 and SERVING,
+   and at most one more, `preview` (a branch's preview: traffic 0, no instance kept), which
+   is expected. Any other extra version costs money (`min_instances: 1`).
 4. **Smoke test** the live app (`host=$(gcloud app describe --format='value(defaultHostname)')`):
    - `https://$host/` returns 200 (static frontend).
    - `https://$host/lists/check` returns 401 (the app started and read the bot token).
