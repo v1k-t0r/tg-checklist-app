@@ -37,7 +37,7 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   to scan one into a new section: name it in the dialog that opens (left empty, it's "Bill" and
   the receipt's date) and tap **Add section**. To add an amount without a receipt, tap **+€**,
   type it (like 12.50 or 12,50) and tap **Add**. The QR code button then shows the total spent
-  in that section, and the list's total, for all its sections, shows under **Share**. Tap the total to see what's in it: tap a scanned bill to open its link,
+  in that section, and the list's total, for all its sections, shows under the list. Tap the total to see what's in it: tap a scanned bill to open its link,
   **×** to remove a bill or an amount, or **Scan another bill**. A bill already in the section
   isn't added twice; a section holds up to 50 bills and amounts. They're shared like
   everything else; a duplicated list starts without them. Telegram scans QR codes only in its
