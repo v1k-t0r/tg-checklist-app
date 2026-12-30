@@ -244,6 +244,9 @@
   const HELP = 'https://github.com/v1k-t0r/tg-checklist-app';
   // Dictation's speech model, by TinyASR's version (.github/scripts/upload_asr_models.sh).
   const ASR_MODELS = 'https://storage.googleapis.com/tg-checklist-app-asr-models/tinyasr-c2e03f2/';
+  // The dictation dialog, by its hash (tests/test_page.py checks it): /asr is cached for an hour,
+  // the page for a minute, so a new page mustn't get the dialog it cached before.
+  const DIALOG = '/asr/dialog.js?add1fedc9364';
 
   const tg = window.Telegram?.WebApp;
   const $ = id => document.getElementById(id);
@@ -860,7 +863,7 @@
   async function openDictation() {
     if (stopped) return;
     let dialog;
-    try { dialog = await import('/asr/dialog.js'); } catch { return toast(T.cantOpen); }
+    try { dialog = await import(DIALOG); } catch { return toast(T.cantOpen); }
     dialog.open({ T, lang: LANG, tgLang: tg.initDataUnsafe.user?.language_code, models: ASR_MODELS, toast,
                   add: addDictatedSection });
   }

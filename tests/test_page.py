@@ -10,6 +10,7 @@ else the system's chromium-browser.
 """
 
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -631,6 +632,15 @@ def test_page_words_are_text(app, store, lang):
     assert not [w for w in words if "=>" in w or "undefined" in w]
     if lang == "en":
         assert page.locator("#duplicate").text_content() == "Duplicate list"
+
+
+def test_dialog_url_has_its_hash():
+    """The page imports the dictation dialog by a URL with the file's hash, as /asr is cached for
+    longer than the page: a changed dialog gets a URL no cache has."""
+    with open(os.path.join(os.path.dirname(__file__), "..", "static", "asr", "dialog.js"), "rb") as f:
+        want = hashlib.sha256(f.read()).hexdigest()[:12]
+    got = re.search(r"const DIALOG = '/asr/dialog\.js\?(\w+)'", page_source()).group(1)
+    assert got == want, f"static/asr/dialog.js changed: in index.html, set DIALOG to '/asr/dialog.js?{want}'"
 
 
 def test_page_weight():

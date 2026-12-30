@@ -3,6 +3,11 @@
 What changed in each version, for the people who use the app. Each section becomes the
 notes of that version's GitHub release.
 
+## 1.11.3
+
+- Right after an update, the dictation window could show its old look, with a plain white
+  box, for up to an hour. It now always comes with the app's current version.
+
 ## 1.11.2
 
 - The dictation window shows the section as it will look in the list: its name in a header

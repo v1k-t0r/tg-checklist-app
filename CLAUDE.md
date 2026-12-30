@@ -27,7 +27,9 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
   `.github/scripts/upload_asr_models.sh` (which checks they agree), and its bucket in
   `ASR_MODELS` (`index.html`) and both CSPs in `app.yaml`. The page tests fake the worker; to
   run the real model: `TINYASR_MODELS=<folder with the two .gz files> TINYASR_SPEECH=<WAV>
-  pytest tests/test_page.py -k real_model` (`espeak-ng -w` makes the WAV).
+  pytest tests/test_page.py -k real_model` (`espeak-ng -w` makes the WAV). The page imports
+  the dialog (`dialog.js`) by its hash in `DIALOG`, as `/asr` is cached for an hour: after
+  editing it, copy the hash `tests/test_page.py` prints into `index.html` (and then its CSP hash).
 - Any edit to `index.html`'s inline `<script>` or `<style>` changes its CSP hash: copy the new
   hash that `tests/test_headers.py` prints into `app.yaml`. The page may load scripts only from
   itself and telegram.org, and may not use inline event handlers or `style` attributes.
