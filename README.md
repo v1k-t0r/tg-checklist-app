@@ -107,7 +107,7 @@ Messages you might see:
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
 | `README.ru.md` | Usage in Russian, which the app's **How to use** opens for Russian users |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
-| `static/asr/` | On-device dictation: `dictate.js` (imported by the page), its worker running TinyASR, the audio worklet, TinyASR's WebAssembly (pinned, built upstream) and the licenses; served at `/asr` with headers of their own (`app.yaml`) |
+| `static/asr/` | On-device dictation: its dialog `dialog.js` (imported by the page when it first opens) and `dictate.js`, its worker running TinyASR, the audio worklet, TinyASR's WebAssembly (pinned, built upstream) and the licenses; served at `/asr` with headers of their own (`app.yaml`) |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |

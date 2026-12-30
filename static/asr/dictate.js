@@ -1,4 +1,4 @@
-// Dictation's plumbing, imported by the page when its dialog first opens: the worker running
+// Dictation's plumbing, imported by its dialog (dialog.js) when that first opens: the worker running
 // TinyASR (worker.js) and the microphone feeding it (capture.js). The worker is kept for the
 // page's life, so its model loads once per visit.
 

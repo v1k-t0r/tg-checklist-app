@@ -606,7 +606,7 @@ def test_page_weight():
     the budget only for a change worth the extra bytes."""
     with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), "rb") as f:
         size = len(gzip.compress(f.read()))
-    assert size < 26_000, f"index.html is {size} bytes gzipped"
+    assert size < 24_000, f"index.html is {size} bytes gzipped"
 
 
 @pytest.mark.parametrize("lang, url", [

@@ -231,28 +231,6 @@
     </div>
   </form>
 </div>
-<div id="dictate-dialog" hidden>
-  <form id="dictate-form" role="dialog" aria-modal="true" aria-labelledby="dictate-title">
-    <div class="head">
-      <h2 id="dictate-title" data-t="dictateSection">Dictate a section</h2>
-      <div id="dictate-lang" role="radiogroup" aria-label="Language you speak" data-t-label="speechLang" hidden>
-        <button type="button" role="radio" data-lang="en" aria-label="English">EN</button>
-        <button type="button" role="radio" data-lang="ru" aria-label="Русский">RU</button>
-        <button type="button" role="radio" data-lang="uk" aria-label="Українська">UA</button>
-      </div>
-    </div>
-    <p data-t="dictateHint">The first line names the section; each line after it is an item.</p>
-    <textarea id="dictate-text" aria-label="Section and its items" data-t-label="dictateText" autocomplete="off"></textarea>
-    <div class="live">
-      <p id="dictate-live" aria-live="polite"></p>
-      <button id="dictate-mic" type="button" data-t="speak" hidden>Speak</button>
-    </div>
-    <div class="buttons">
-      <button id="dictate-cancel" type="button" data-t="cancel">Cancel</button>
-      <button class="primary" data-t="addSection">Add section</button>
-    </div>
-  </form>
-</div>
 <script>
   // Set these to your bot's username and the app short name from /newapp.
   const BOT = 'V1KListBot';
@@ -265,6 +243,15 @@
 
   const tg = window.Telegram?.WebApp;
   const $ = id => document.getElementById(id);
+  // An element with these properties (a name with a dash is an attribute) and children.
+  function el(tag, props = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) if (k.includes('-')) e.setAttribute(k, v); else e[k] = v;
+    e.append(...kids);
+    return e;
+  }
+  const button = (props, ...kids) => el('button', { type: 'button', ...props }, ...kids);
+  const noBlur = e => e.preventDefault(); // on pointerdown: a tap that would blur a field and lose the click
   let listId, name = '', items = [], version = null;
   let renaming = false;
   let deleted = false, deletedBy = '';
@@ -282,10 +269,11 @@
   let billsOpen = null;      // id of the section whose bills are shown
   let entering = null;       // id of the section an amount is being typed for; polls wait for it
   let adding = null;         // id of the section an item is being typed for, at its top; polls wait for it
-  // A QR code: three finder squares and a few modules.
+  const busy = () => adding || entering || editing || drag || stopped;
   // A microphone, drawn like the QR code.
   const MIC_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" ' +
     'stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="6" height="10" rx="3"/><path d="M4 9.5a6 6 0 0 0 12 0M10 15.5v2.5"/></svg>';
+  // A QR code: three finder squares and a few modules.
   const QR_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
     '<path fill="none" stroke="currentColor" stroke-width="1.6" d="M2.8 2.8h5v5h-5zM12.2 2.8h5v5h-5zM2.8 12.2h5v5h-5z"/>' +
     '<path d="M4.5 4.5h1.6v1.6H4.5zM13.9 4.5h1.6v1.6h-1.6zM4.5 13.9h1.6v1.6H4.5zM11.5 11.5h2.2v2.2h-2.2zM15.8 11.5h2.2v2.2h-2.2z' +
@@ -322,18 +310,6 @@
       newSection: 'Add section',
       sectionFromBill: 'Add a section from a bill',
       dictateSection: 'Dictate a section',
-      dictateHint: 'The first line names the section; each line after it is an item. Pause between items.',
-      dictateText: 'Section and its items',
-      speechLang: 'Language you speak',
-      speak: '🎤 Speak',
-      stopSpeaking: '■ Stop',
-      cantDictate: "Dictation isn't available here: use your keyboard's microphone.",
-      noMic: 'No access to the microphone.',
-      firstDictation: 'Speak downloads a 35 MB speech model once; then it all stays on this device.',
-      downloading: (got, total) => `Downloading the speech model: ${got} of ${total} MB`,
-      loadingModel: 'Loading the speech model…',
-      listening: 'Listening…',
-      dictateName: 'Name the section on the first line.',
       duplicate: 'Duplicate list',
       deleteList: 'Delete list',
       startNew: 'Start a new list',
@@ -387,6 +363,7 @@
       confirmDelete: 'Delete this list for everyone with the link? This cannot be undone.',
       copied: 'Copied, with all items unchecked.',
       copyFailed: "Couldn't copy the list.",
+      cantOpen: "Couldn't open that. Check your connection.",
       untitledList: 'Untitled list',
       forget: label => `Remove ${label || 'untitled list'} from my lists`,
       join: name => name ? `Join my checklist “${name}”` : 'Join my checklist',
@@ -429,18 +406,6 @@
       newSection: 'Новый раздел', // the shorter words keep the actions on one line
       sectionFromBill: 'Добавить раздел по чеку',
       dictateSection: 'Надиктовать раздел',
-      dictateHint: 'Первая строка — название раздела, каждая следующая — пункт. Делайте паузу между пунктами.',
-      dictateText: 'Раздел и его пункты',
-      speechLang: 'Язык речи',
-      speak: '🎤 Говорить',
-      stopSpeaking: '■ Стоп',
-      cantDictate: 'Здесь диктовка недоступна: используйте микрофон клавиатуры.',
-      noMic: 'Нет доступа к микрофону.',
-      firstDictation: 'Кнопка «Говорить» один раз скачает модель речи на 35 МБ; дальше всё остаётся на этом устройстве.',
-      downloading: (got, total) => `Скачивается модель речи: ${got} из ${total} МБ`,
-      loadingModel: 'Загружается модель речи…',
-      listening: 'Слушаю…',
-      dictateName: 'Назовите раздел в первой строке.',
       duplicate: 'Копировать',
       deleteList: 'Удалить',
       startNew: 'Создать новый список',
@@ -494,6 +459,7 @@
       confirmDelete: 'Удалить этот список для всех, у кого есть ссылка? Это нельзя отменить.',
       copied: 'Копия создана, все отметки сняты.',
       copyFailed: 'Не удалось скопировать список.',
+      cantOpen: 'Не удалось открыть. Проверьте подключение.',
       untitledList: 'Без названия',
       forget: label => `Убрать ${label ? `«${label}»` : 'список без названия'} из моих списков`,
       join: name => name ? `Присоединяйтесь к моему списку «${name}»` : 'Присоединяйтесь к моему списку',
@@ -607,11 +573,7 @@
     // The list's total, once a section has a bill or an amount.
     const bills = items.flatMap(item => item.bills || []);
     $('spent').hidden = deleted || !bills.length;
-    if (bills.length) {
-      const total = document.createElement('strong');
-      total.textContent = money(bills.reduce((sum, b) => sum + b.amount, 0));
-      $('spent').replaceChildren(T.spentLabel + ' ', total);
-    }
+    if (bills.length) $('spent').replaceChildren(T.spentLabel + ' ', el('strong', { textContent: sum(bills) }));
     $('gone').hidden = !deleted;
     $('gone-text').textContent = deletedBy ? T.deletedBy(deletedBy) : T.deleted;
     // Only lists that exist on the server can be deleted.
@@ -621,13 +583,9 @@
   }
 
   function gripFor(item, li) {
-    const grip = document.createElement('button');
-    grip.type = 'button';
-    grip.className = 'grip';
-    grip.innerHTML = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">' +
-      [3, 8, 13].map(y => `<circle cx="2" cy="${y}" r="1.5"/><circle cx="8" cy="${y}" r="1.5"/>`).join('') + '</svg>';
-    grip.disabled = !!item.saving;
-    grip.setAttribute('aria-label', T.move(item.text));
+    const grip = button({ className: 'grip', disabled: !!item.saving, 'aria-label': T.move(item.text),
+      innerHTML: '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">' +
+        [3, 8, 13].map(y => `<circle cx="2" cy="${y}" r="1.5"/><circle cx="8" cy="${y}" r="1.5"/>`).join('') + '</svg>' });
     grip.onpointerdown = e => startDrag(e, li);
     grip.onkeydown = e => {
       const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
@@ -650,106 +608,60 @@
   }
 
   function deleteButton(item) {
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.textContent = '×';
-    del.disabled = !!item.saving;
-    del.setAttribute('aria-label', (item.header ? T.deleteSection : T.deleteItem)(item.text));
     // While the section is being renamed, pressing × mustn't blur the field: that
     // would redraw the row and lose the click.
-    del.onpointerdown = del.onmousedown = e => { if (editing === item.id) e.preventDefault(); };
-    del.onclick = () => {
-      if (editing === item.id) { editing = null; render(); poll(); }
-      // A section goes with its items, so one with items asks first.
-      const n = item.header ? block(item.id).length - 1 : 0, b = item.bills?.length || 0;
-      const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean);
-      if (what.length) confirmThen(T.deleteSectionWith(item.text, what), () => remove(item));
-      else remove(item);
-    };
-    return del;
+    const keep = e => { if (editing === item.id) e.preventDefault(); };
+    return button({ textContent: '×', disabled: !!item.saving, onpointerdown: keep, onmousedown: keep,
+      'aria-label': (item.header ? T.deleteSection : T.deleteItem)(item.text), onclick: () => {
+        if (editing === item.id) { editing = null; render(); poll(); }
+        // A section goes with its items, so one with items asks first.
+        const n = item.header ? block(item.id).length - 1 : 0, b = item.bills?.length || 0;
+        const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean);
+        if (what.length) confirmThen(T.deleteSectionWith(item.text, what), () => remove(item));
+        else remove(item);
+      } });
   }
 
   // A header row: its name, or a field while it's being named.
   function sectionRow(item) {
-    const li = document.createElement('li');
-    li.className = 'section' + (fresh.has(item.id) ? ' fresh' : '');
-    li.dataset.id = item.id;
-    const grip = gripFor(item, li);
+    const li = el('li', { className: 'section' + (fresh.has(item.id) ? ' fresh' : ''), 'data-id': item.id });
+    const grip = gripFor(item, li), saving = !!item.saving;
     if (editing === item.id) {
-      const input = document.createElement('input');
-      input.className = 'section-input';
-      input.value = item.text;
-      input.maxLength = 100;
-      input.placeholder = T.sectionName;
-      input.autocomplete = 'off';
-      input.enterKeyHint = item.id === 'new' ? 'next' : 'done';
-      input.setAttribute('aria-label', T.sectionName);
-      input.onkeydown = e => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          endEdit(true);
-          // A new section gets its items next.
-          if (item.id === 'new') $('text').focus();
-        }
-        if (e.key === 'Escape') endEdit(false);
-      };
-      input.onblur = () => endEdit(true);
+      const input = el('input', { className: 'section-input', value: item.text, maxLength: 100, placeholder: T.sectionName,
+        autocomplete: 'off', enterKeyHint: item.id === 'new' ? 'next' : 'done', 'aria-label': T.sectionName,
+        onblur: () => endEdit(true), onkeydown: e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            endEdit(true);
+            // A new section gets its items next.
+            if (item.id === 'new') $('text').focus();
+          }
+          if (e.key === 'Escape') endEdit(false);
+        } });
       if (item.id === 'new') grip.disabled = true;
       li.append(grip, input);
       if (item.id !== 'new') li.append(deleteButton(item));
       return li;
     }
     // Tapping the name collapses or expands the section; the pencil renames it.
-    const shut = collapsed.has(item.id);
-    const label = document.createElement('button');
-    label.type = 'button';
-    label.className = 'section-name';
-    label.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
-    const text = document.createElement('span');
-    text.className = 'name';
-    text.textContent = item.text;
-    label.append(text);
-    label.setAttribute('aria-expanded', String(!shut));
-    label.setAttribute('aria-label', (shut ? T.expand : T.collapse)(item.text));
-    label.onclick = () => setCollapsed(item.id, !shut);
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'edit';
-    edit.textContent = '✎';
-    edit.disabled = !!item.saving;
-    edit.setAttribute('aria-label', T.renameSection(item.text));
-    edit.onclick = () => startEdit(item.id);
-    const n = block(item.id).length - 1;
-    if (shut && n) {
-      const count = document.createElement('span');
-      count.className = 'count';
-      count.textContent = plural(n, 'item');
-      label.append(count);
-    }
-    const plus = document.createElement('button');
-    plus.type = 'button';
-    plus.className = 'add-item';
-    plus.textContent = '+';
-    plus.disabled = !!item.saving;
-    plus.setAttribute('aria-label', T.addItemTo(item.text));
-    plus.onclick = () => startAdd(item.id);
-    li.append(grip, label, edit, plus);
+    const shut = collapsed.has(item.id), n = block(item.id).length - 1;
+    const label = button({ className: 'section-name', 'aria-expanded': !shut,
+      'aria-label': (shut ? T.expand : T.collapse)(item.text), onclick: () => setCollapsed(item.id, !shut),
+      innerHTML: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>' },
+      el('span', { className: 'name', textContent: item.text }));
+    if (shut && n) label.append(el('span', { className: 'count', textContent: plural(n, 'item') }));
+    li.append(grip, label,
+      button({ className: 'edit', textContent: '✎', disabled: saving, 'aria-label': T.renameSection(item.text),
+               onclick: () => startEdit(item.id) }),
+      button({ className: 'add-item', textContent: '+', disabled: saving, 'aria-label': T.addItemTo(item.text),
+               onclick: () => startAdd(item.id) }));
     const bills = item.bills || [];
     if (bills.length || canScan) li.append(billsButton(item));
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'add-amount';
-    add.textContent = '+€';
-    add.disabled = !!item.saving;
-    add.setAttribute('aria-label', T.addAmountTo(item.text));
-    add.onclick = () => startEnter(item.id);
-    li.append(add, deleteButton(item));
+    li.append(button({ className: 'add-amount', textContent: '+€', disabled: saving, 'aria-label': T.addAmountTo(item.text),
+                       onclick: () => startEnter(item.id) }), deleteButton(item));
     // The controls get a line of their own, with the bills below it.
-    const head = document.createElement('div');
-    head.className = 'head';
-    head.append(...li.childNodes);
-    li.append(head);
+    li.append(el('div', { className: 'head' }, ...li.childNodes));
     const open = billsOpen === item.id && bills.length;
     if (open || entering === item.id) { li.classList.add('open'); li.append(billsPanel(item, open)); }
     return li;
@@ -757,124 +669,61 @@
 
   // A section without bills scans one; with bills, it shows their total and opens them.
   function billsButton(item) {
-    const bills = item.bills || [];
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'bills-button';
-    button.disabled = !!item.saving;
-    if (bills.length) {
-      const total = money(bills.reduce((sum, b) => sum + b.amount, 0));
-      button.textContent = total;
-      button.setAttribute('aria-expanded', String(billsOpen === item.id));
-      button.setAttribute('aria-label', T.billsTotal(bills.length, total, item.text));
-      button.onclick = () => { billsOpen = billsOpen === item.id ? null : item.id; render(); };
-    } else {
-      button.innerHTML = QR_ICON;
-      button.setAttribute('aria-label', T.scanFor(item.text));
-      button.onclick = () => scanBill(item.id);
-    }
-    return button;
+    const bills = item.bills || [], props = { className: 'bills-button', disabled: !!item.saving };
+    if (!bills.length) return button({ ...props, innerHTML: QR_ICON, 'aria-label': T.scanFor(item.text),
+                                       onclick: () => scanBill(item.id) });
+    const total = sum(bills);
+    return button({ ...props, textContent: total, 'aria-expanded': billsOpen === item.id,
+      'aria-label': T.billsTotal(bills.length, total, item.text),
+      onclick: () => { billsOpen = billsOpen === item.id ? null : item.id; render(); } });
   }
 
   // Under the section: its bills when open (each opens its link or is removed, and
   // another can be scanned), and the field for an amount being entered.
   function billsPanel(item, open) {
-    const panel = document.createElement('div');
-    panel.className = 'bills';
+    const panel = el('div', { className: 'bills' });
     if (open) for (const bill of item.bills) {
-      const row = document.createElement('div');
-      row.className = 'bill';
       // A scanned bill opens its link; an amount entered by hand is just shown.
-      const link = document.createElement(bill.url ? 'button' : 'span');
-      link.className = 'bill-link' + (bill.url ? '' : ' hand');
-      link.textContent = money(bill.amount);
-      const small = document.createElement('small');
-      small.textContent = bill.url ? billDate(bill.url) : T.byHand;
-      if (small.textContent) link.append(small);
-      if (bill.url) {
-        link.type = 'button';
-        link.setAttribute('aria-label', T.openBill(money(bill.amount)));
-        link.onclick = () => tg.openLink(bill.url);
-      }
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'remove';
-      del.textContent = '×';
-      del.disabled = !!item.saving;
-      del.setAttribute('aria-label', T.removeBill(money(bill.amount)));
-      del.onclick = () => removeBill(item.id, bill);
-      row.append(link, del);
-      panel.append(row);
+      const amount = money(bill.amount), when = bill.url ? billDate(bill.url) : T.byHand;
+      const link = bill.url
+        ? button({ className: 'bill-link', 'aria-label': T.openBill(amount), onclick: () => tg.openLink(bill.url) }, amount)
+        : el('span', { className: 'bill-link hand' }, amount);
+      if (when) link.append(el('small', { textContent: when }));
+      panel.append(el('div', { className: 'bill' }, link,
+        button({ className: 'remove', textContent: '×', disabled: !!item.saving, 'aria-label': T.removeBill(amount),
+                 onclick: () => removeBill(item.id, bill) })));
     }
     if (entering === item.id) panel.append(amountEntry());
-    else if (open && canScan) {
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'scan-another';
-      more.textContent = T.scanAnother;
-      more.disabled = !!item.saving;
-      more.onclick = () => scanBill(item.id);
-      panel.append(more);
-    }
+    else if (open && canScan) panel.append(button({ className: 'scan-another', textContent: T.scanAnother,
+                                                    disabled: !!item.saving, onclick: () => scanBill(item.id) }));
     return panel;
   }
 
-  function amountEntry() {
-    const row = document.createElement('div');
-    row.className = 'amount-entry';
-    const input = document.createElement('input');
-    input.inputMode = 'decimal';
-    input.autocomplete = 'off';
-    input.maxLength = 10;
-    input.placeholder = T.amount;
-    input.enterKeyHint = 'done';
-    input.setAttribute('aria-label', T.amountLabel);
-    input.onkeydown = e => {
-      if (e.key === 'Enter') { e.preventDefault(); endEnter(true); }
-      if (e.key === 'Escape') endEnter(false);
-    };
-    input.onblur = () => endEnter(true);
-    // A decimal keypad may have no Enter key, so there's a button too. Pressing it
-    // mustn't blur the field first: that would redraw the row and lose the click.
-    const ok = document.createElement('button');
-    ok.type = 'button';
-    ok.className = 'primary';
-    ok.textContent = T.add;
-    ok.onpointerdown = ok.onmousedown = e => e.preventDefault();
-    ok.onclick = () => endEnter(true);
-    row.append(input, ok);
+  // A field in the list that saves on Enter or when left, and Escape cancels. A decimal
+  // keypad may have no Enter key, so there's an Add button too.
+  function entry(row, props, end) {
+    row.append(el('input', { autocomplete: 'off', enterKeyHint: 'done', ...props, onblur: () => end(true),
+      onkeydown: e => {
+        if (e.key === 'Enter') { e.preventDefault(); end(true); }
+        if (e.key === 'Escape') end(false);
+      } }),
+      button({ className: 'primary', textContent: T.add, onpointerdown: noBlur, onmousedown: noBlur, onclick: () => end(true) }));
     return row;
+  }
+
+  function amountEntry() {
+    return entry(el('div', { className: 'amount-entry' }),
+                 { inputMode: 'decimal', maxLength: 10, placeholder: T.amount, 'aria-label': T.amountLabel }, endEnter);
   }
 
   // The field under a section's header for an item that goes first in it.
   function itemEntry() {
-    const li = document.createElement('li');
-    li.className = 'item-entry';
-    li.dataset.id = 'adding';
-    const input = document.createElement('input');
-    input.maxLength = 500;
-    input.autocomplete = 'off';
-    input.placeholder = T.addItem;
-    input.enterKeyHint = 'done';
-    input.setAttribute('aria-label', T.newItem);
-    input.onkeydown = e => {
-      if (e.key === 'Enter') { e.preventDefault(); endAdd(true); }
-      if (e.key === 'Escape') endAdd(false);
-    };
-    input.onblur = () => endAdd(true);
-    // Pressing Add mustn't blur the field first: that would redraw the list and lose the click.
-    const ok = document.createElement('button');
-    ok.type = 'button';
-    ok.className = 'primary';
-    ok.textContent = T.add;
-    ok.onpointerdown = ok.onmousedown = e => e.preventDefault();
-    ok.onclick = () => endAdd(true);
-    li.append(input, ok);
-    return li;
+    return entry(el('li', { className: 'item-entry', 'data-id': 'adding' }),
+                 { maxLength: 500, placeholder: T.addItem, 'aria-label': T.newItem }, endAdd);
   }
 
   function startAdd(id) {
-    if (adding || entering || editing || drag || stopped) return;
+    if (busy()) return;
     adding = id;
     epoch++; // a poll in flight would redraw the list
     if (collapsed.has(id)) setCollapsed(id, false); else render();
@@ -901,7 +750,7 @@
   }
 
   function startEnter(id) {
-    if (adding || entering || editing || drag || stopped) return;
+    if (busy()) return;
     entering = id;
     epoch++; // a poll in flight would redraw the list
     render();
@@ -924,6 +773,7 @@
   }
 
   const money = cents => euros.format(cents / 100); // Montenegro's bills are in euros
+  const sum = bills => money(bills.reduce((total, b) => total + b.amount, 0));
 
   // Bills are the links in fiscal receipts' QR codes; the total is their prc parameter,
   // after the # (https://mapr.tax.gov.me/ic/#/verify?...&prc=13.02). The server checks
@@ -1002,108 +852,16 @@
            () => api('POST', `/lists/${listId}/bills`, { url, text }));
   }
 
-  // Dictation, on the device: TinyASR (static/asr) types into the box. Its model is downloaded
-  // on the first Speak. The box also takes typing. Nothing is saved until Add section.
-  const canDictate = typeof WebAssembly === 'object' && !!window.AudioWorkletNode && !!navigator.mediaDevices?.getUserMedia;
-  // One language per recording: the switch's last choice, else Telegram's, else English.
-  const ASR_LANGS = ['en', 'ru', 'uk'];
-  let asrLang = (() => { try { return localStorage.getItem('dictateLang'); } catch {} })();
-  if (!ASR_LANGS.includes(asrLang))
-    asrLang = /^(ru|uk)(-|$)/i.exec(tg?.initDataUnsafe?.user?.language_code || '')?.[1].toLowerCase() || 'en';
-
-  function showLang() {
-    for (const b of $('dictate-lang').children) b.setAttribute('aria-checked', b.dataset.lang === asrLang);
-  }
-
-  // Ends the recording so far (its words stay) and listens on in the new language.
-  async function setLang(lang) {
-    if (lang === asrLang) return;
-    asrLang = lang;
-    try { localStorage.setItem('dictateLang', lang); } catch {}
-    showLang();
-    if (stopMic) {
-      await stopListening();
-      startListening();
-    }
-  }
-  const dictation = () => import('/asr/dictate.js');
-  let stopMic = null;  // while listening: stops, resolving once the last words are in the box
-
+  // Dictating a section, on the device: its dialog (static/asr/dialog.js) loads when first opened.
   async function openDictation() {
     if (stopped) return;
-    $('dictate-text').value = '';
-    $('dictate-mic').hidden = $('dictate-lang').hidden = !canDictate;
-    showLang();
-    $('dictate-dialog').hidden = false;
-    showListening();
-    if (canDictate && await (await dictation()).cached(ASR_MODELS).catch(() => false)) startListening();
-    else {
-      if (canDictate) showLive(T.firstDictation);
-      $('dictate-text').focus();
-    }
+    let dialog;
+    try { dialog = await import('/asr/dialog.js'); } catch { return toast(T.cantOpen); }
+    dialog.open({ T, lang: LANG, tgLang: tg.initDataUnsafe.user?.language_code, models: ASR_MODELS, toast,
+                  add: addDictatedSection });
   }
 
-  function closeDictation() {
-    stopListening();
-    $('dictate-dialog').hidden = true;
-  }
-
-  const showLive = text => { $('dictate-live').textContent = text; };
-
-  // A line per piece of punctuation (not a dot inside a number), each with a capital: TinyASR
-  // gives one only after a sentence's end.
-  function addDictated(phrase) {
-    const box = $('dictate-text');
-    const lines = phrase.split(/[,;.!?…]+(?=\s|$)/).map(l => l.trim()).filter(Boolean)
-      .map(l => l[0].toLocaleUpperCase(asrLang) + l.slice(1));
-    if (!lines.length) return;
-    box.value = (box.value.replace(/\s+$/, '') + '\n' + lines.join('\n')).replace(/^\n/, '') + '\n';
-    box.scrollTop = box.scrollHeight;
-  }
-
-  async function startListening() {
-    if (stopMic) return;
-    stopMic = () => Promise.resolve(); // listening from here on, so a second tap waits
-    showListening();
-    showLive(T.loadingModel);
-    try {
-      const stop = await (await dictation()).listen(ASR_MODELS, asrLang, m => {
-        if (m.type === 'progress' && m.total) showLive(T.downloading(Math.round(m.got / 1e6), Math.round(m.total / 1e6)));
-        else if (m.type === 'ready' && stopMic) showLive(T.listening);
-        else if (m.type === 'live' && stopMic) showLive(m.text || T.listening);
-        else if (m.type === 'phrase') addDictated(m.text);
-        else if (m.type === 'error') { stopListening(); toast(T.cantDictate); }
-      });
-      if (stopMic) stopMic = stop;
-      else stop(); // closed meanwhile
-    } catch (e) {
-      stopMic = null;
-      showListening();
-      toast(e?.name === 'NotAllowedError' ? T.noMic : T.cantDictate);
-    }
-  }
-
-  function stopListening() {
-    const stop = stopMic;
-    stopMic = null;
-    showListening();
-    return stop ? stop() : Promise.resolve();
-  }
-
-  function showListening() {
-    const on = !!stopMic;
-    $('dictate-mic').textContent = on ? T.stopSpeaking : T.speak;
-    $('dictate-mic').classList.toggle('on', on);
-    if (!on) showLive('');
-  }
-
-  async function addDictatedSection() {
-    await stopListening();
-    const lines = $('dictate-text').value.split('\n').map(l => l.trim().replace(/\s+/g, ' ').slice(0, 500)).filter(Boolean);
-    if (!lines.length) return toast(T.dictateName);
-    const [text, ...rest] = lines;
-    const texts = rest.slice(0, 199);
-    closeDictation();
+  function addDictatedSection(text, texts) {
     tg.HapticFeedback?.notificationOccurred('success');
     mutate(() => {
       items = [...items, { id: 'tmp-' + newId(), text, done: false, header: true, saving: true },
@@ -1139,32 +897,14 @@
   }
 
   function itemRow(item) {
-    const li = document.createElement('li');
-    li.className = (item.done ? 'done' : '') + (fresh.has(item.id) ? ' fresh' : '');
-    li.dataset.id = item.id;
-    const grip = gripFor(item, li);
-    const label = document.createElement('label');
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = item.done;
-    box.disabled = !!item.saving;
-    box.onchange = () => toggle(item, box.checked);
-    const body = document.createElement('span');
-    body.className = 'body';
-    const span = document.createElement('span');
-    span.className = 'text';
-    span.textContent = item.text;
-    body.append(span);
+    const li = el('li', { className: (item.done ? 'done' : '') + (fresh.has(item.id) ? ' fresh' : ''), 'data-id': item.id });
+    const box = el('input', { type: 'checkbox', checked: item.done, disabled: !!item.saving,
+                              onchange: () => toggle(item, box.checked) });
+    const body = el('span', { className: 'body' }, el('span', { className: 'text', textContent: item.text }));
     // updated_by_name is whoever changed the item last, which for a checked
     // item is who checked it: the app only changes items by ticking them.
-    if (item.done && item.updated_by_name) {
-      const by = document.createElement('small');
-      by.className = 'by';
-      by.textContent = item.updated_by_name;
-      body.append(by);
-    }
-    label.append(box, body);
-    li.append(grip, label, deleteButton(item));
+    if (item.done && item.updated_by_name) body.append(el('small', { className: 'by', textContent: item.updated_by_name }));
+    li.append(gripFor(item, li), el('label', {}, box, body), deleteButton(item));
     return li;
   }
 
@@ -1341,7 +1081,7 @@
   // Drag by the handle: the row follows the pointer, and the other rows make
   // room as it passes their middle. Pointer events cover touch and mouse.
   function startDrag(e, li) {
-    if (e.button > 0 || drag || editing || entering || adding || stopped) return;
+    if (e.button > 0 || busy()) return;
     e.preventDefault();
     const ul = $('list');
     // A section folds up while dragged: its items leave the list and come back
@@ -1352,12 +1092,7 @@
         folded.push(li.nextElementSibling);
         li.nextElementSibling.remove();
       }
-      if (folded.length) {
-        const count = document.createElement('span');
-        count.className = 'count';
-        count.textContent = plural(folded.length, 'item');
-        li.querySelector('.section-name').append(count);
-      }
+      if (folded.length) li.querySelector('.section-name').append(el('span', { className: 'count', textContent: plural(folded.length, 'item') }));
     }
     drag = { li, pointer: e.pointerId, y: e.clientY,
              grab: e.clientY - ul.getBoundingClientRect().top - li.offsetTop };
@@ -1488,7 +1223,7 @@
 
   // Sections are named in place: 'new' adds one at the end.
   function startEdit(id) {
-    if (editing || entering || adding || drag || stopped) return;
+    if (busy()) return;
     editing = id;
     epoch++; // a poll in flight would redraw the list
     render();
@@ -1517,7 +1252,7 @@
 
   async function poll() {
     clearTimeout(timer);
-    if (stopped || polling || pending || drag || editing || entering || adding || !visible()) return; // mutate(), endDrag(), endEdit(), endEnter() and endAdd() poll when done
+    if (busy() || polling || pending || !visible()) return; // mutate(), endDrag(), endEdit(), endEnter() and endAdd() poll when done
     polling = true;
     const started = epoch;
     let again = false;
@@ -1716,23 +1451,12 @@
     // The open list is always there, even before it's stored.
     const shown = recents.some(e => e.id === listId) ? recents : [{ id: listId, name }, ...recents];
     $('my-lists').replaceChildren(...shown.map(e => {
-      const li = document.createElement('li');
-      const current = e.id === listId;
-      const label = current ? name : e.name;
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'open' + (label ? '' : ' untitled');
-      open.textContent = label || T.untitledList;
+      const current = e.id === listId, label = current ? name : e.name;
+      const open = button({ className: 'open' + (label ? '' : ' untitled'), textContent: label || T.untitledList,
+                            onclick: () => openList(e.id) });
       if (current) open.setAttribute('aria-current', 'true');
-      open.onclick = () => openList(e.id);
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.textContent = '×';
-      del.disabled = current;
-      del.setAttribute('aria-label', T.forget(label));
-      del.onclick = () => { forget(e.id); renderLists(); };
-      li.append(open, del);
-      return li;
+      return el('li', {}, open, button({ textContent: '×', disabled: current, 'aria-label': T.forget(label),
+                                         onclick: () => { forget(e.id); renderLists(); } }));
     }));
   }
 
@@ -1817,11 +1541,6 @@
     $('scan-section').onclick = () => scanBill(null);
     $('dictate-section').innerHTML = MIC_ICON;
     $('dictate-section').onclick = openDictation;
-    $('dictate-form').onsubmit = e => { e.preventDefault(); addDictatedSection(); };
-    $('dictate-mic').onclick = () => stopMic ? stopListening() : startListening();
-    for (const b of $('dictate-lang').children) b.onclick = () => setLang(b.dataset.lang);
-    $('dictate-cancel').onclick = closeDictation;
-    $('dictate-dialog').onclick = e => { if (e.target === $('dictate-dialog')) closeDictation(); };
     $('duplicate').onclick = duplicateList;
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
@@ -1835,8 +1554,7 @@
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
       if (!$('bill-dialog').hidden) closeBillDialog();
-      else if (!$('dictate-dialog').hidden) closeDictation();
-      else closeLists();
+      else closeLists(); // the dictation dialog closes itself
     });
     $('bill-form').onsubmit = e => { e.preventDefault(); addBillSection(); };
     $('bill-cancel').onclick = closeBillDialog;

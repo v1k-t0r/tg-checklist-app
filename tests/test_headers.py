@@ -75,7 +75,8 @@ def test_asr_files(client):
     """Dictation's files (served by app.yaml's /asr handler in production) with its headers:
     WebAssembly and the model bucket allowed, and the page's isolation for its worker."""
     headers = page_headers(".", "/asr")
-    for name in ("worker.js", "dictate.js", "capture.js", "tinyasr.wasm", "tinyasr-relaxed.wasm"):
+    for name in ("worker.js", "dictate.js", "dialog.js", "capture.js",
+                 "tinyasr.wasm", "tinyasr-relaxed.wasm"):
         r = client.get("/asr/" + name)
         assert r.status_code == 200, name
         for header, value in headers.items():
