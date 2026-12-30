@@ -34,7 +34,7 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   section with items or bills asks first). Collapsed sections are remembered on each device,
   not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
-- **Dictate a section:** tap 🎤 next to **Add**, then **Speak**, and say the section's name,
+- **Dictate a section:** tap the microphone button <img src="branding/icons/mic.svg" height="16" alt="microphone"> next to **Add section**, then **Speak**, and say the section's name,
   then its items, pausing after each: each sentence or comma starts a new line, with a
   capital, the first line being the section's name. Fix anything in the box, then tap **Add section**: the
   section and its items go in at the end of the list, all at once. The speech is recognized on
