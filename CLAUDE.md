@@ -22,6 +22,12 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
     CloudStorage, polling, requests per change, a 200-row list's load and redraw times,
     page weight. Its budgets have room for CI's slower runners.
   - Change `COSTS` or a budget only for a change that's meant to cost more, and say so.
+- Dictation (`static/asr/`) runs TinyASR in a worker. Its WebAssembly is vendored from the
+  upstream commit named in `worker.js`; the model's hashes are in `worker.js` and
+  `.github/scripts/upload_asr_models.sh` (which checks they agree), and its bucket in
+  `ASR_MODELS` (`index.html`) and both CSPs in `app.yaml`. The page tests fake the worker; to
+  run the real model: `TINYASR_MODELS=<folder with the two .gz files> TINYASR_SPEECH=<WAV>
+  pytest tests/test_page.py -k real_model` (`espeak-ng -w` makes the WAV).
 - Any edit to `index.html`'s inline `<script>` or `<style>` changes its CSP hash: copy the new
   hash that `tests/test_headers.py` prints into `app.yaml`. The page may load scripts only from
   itself and telegram.org, and may not use inline event handlers or `style` attributes.

@@ -109,15 +109,24 @@
            opacity: 0; transition: opacity .3s; pointer-events: none; }
   #toast.show { opacity: .92; }
   /* Naming a section for a scanned bill */
-  #bill-dialog { position: fixed; inset: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: center;
+  #bill-dialog, #dictate-dialog { position: fixed; inset: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: center;
                  padding: 18vh 16px 16px; background: rgb(0 0 0 / .4); }
-  #bill-form { flex-direction: column; gap: 12px; width: 100%; max-width: 400px; margin: 0; padding: 16px;
+  #bill-form, #dictate-form { flex-direction: column; gap: 12px; width: 100%; max-width: 400px; margin: 0; padding: 16px;
                border-radius: 14px; background: var(--card); box-shadow: 0 8px 32px rgb(0 0 0 / .25); }
-  #bill-form h2 { margin: 0; font-size: 18px; }
-  #bill-form p { margin: 0; color: var(--hint); font-variant-numeric: tabular-nums; }
+  #bill-form h2, #dictate-form h2 { margin: 0; font-size: 18px; }
+  #bill-form p, #dictate-form p { margin: 0; color: var(--hint); font-variant-numeric: tabular-nums; }
   #bill-form input { flex: none; }
-  #bill-form .buttons { display: flex; justify-content: flex-end; gap: 8px; }
-  #bill-cancel { padding: 9px 12px; color: var(--accent); }
+  #bill-form .buttons, #dictate-form .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+  #dictate-section { padding: 0 4px; font-size: 20px; }
+  #bill-cancel, #dictate-cancel { padding: 9px 12px; color: var(--accent); }
+  /* Dictating a section: line 1 its name, each line after it an item */
+  #dictate-text { min-height: 9em; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
+                  background: var(--card); font: inherit; color: inherit; resize: vertical; }
+  #dictate-form .live { display: flex; align-items: center; gap: 8px; }
+  #dictate-form #dictate-live { flex: 1; min-height: 1.35em; font-style: italic; }
+  #dictate-mic { flex: none; padding: 9px 12px; border: 1px solid currentColor; border-radius: 10px;
+                 color: var(--accent); white-space: nowrap; }
+  #dictate-mic.on { color: var(--danger); }
   @media (prefers-reduced-motion: reduce) { li.fresh, h1.fresh { animation: none; } #toast { transition: none; } li .section-name svg { transition: none; } }
   /* What the list's sections have spent, once any has a bill */
   #spent { margin: 10px 14px 0; text-align: right; color: var(--hint); }
@@ -166,6 +175,7 @@
   </header>
   <form id="form">
     <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" data-t-placeholder="addItem" data-t-label="newItem" autocomplete="off" enterkeyhint="done">
+    <button id="dictate-section" type="button" aria-label="Dictate a section" data-t-label="dictateSection">🎤</button>
     <button class="primary" data-t="add">Add</button>
   </form>
   <p id="status" role="status" hidden></p>
@@ -213,6 +223,21 @@
     </div>
   </form>
 </div>
+<div id="dictate-dialog" hidden>
+  <form id="dictate-form" role="dialog" aria-modal="true" aria-labelledby="dictate-title">
+    <h2 id="dictate-title" data-t="dictateSection">Dictate a section</h2>
+    <p data-t="dictateHint">The first line names the section; each line after it is an item.</p>
+    <textarea id="dictate-text" aria-label="Section and its items" data-t-label="dictateText" autocomplete="off"></textarea>
+    <div class="live">
+      <p id="dictate-live" aria-live="polite"></p>
+      <button id="dictate-mic" type="button" data-t="speak" hidden>Speak</button>
+    </div>
+    <div class="buttons">
+      <button id="dictate-cancel" type="button" data-t="cancel">Cancel</button>
+      <button class="primary" data-t="addSection">Add section</button>
+    </div>
+  </form>
+</div>
 <script>
   // Set these to your bot's username and the app short name from /newapp.
   const BOT = 'V1KListBot';
@@ -220,6 +245,8 @@
   const POLL_MS = 5000;
   // How to use the app: README's Usage, in Russian in README.ru.md; the version opens its release.
   const HELP = 'https://github.com/v1k-t0r/tg-checklist-app';
+  // Dictation's speech model, by TinyASR's version (.github/scripts/upload_asr_models.sh).
+  const ASR_MODELS = 'https://storage.googleapis.com/tg-checklist-app-asr-models/tinyasr-c2e03f2/';
 
   const tg = window.Telegram?.WebApp;
   const $ = id => document.getElementById(id);
@@ -276,6 +303,18 @@
       addSection: 'Add section',
       newSection: 'Add section',
       sectionFromBill: 'Add a section from a bill',
+      dictateSection: 'Dictate a section',
+      dictateHint: 'The first line names the section; each line after it is an item. Pause between items.',
+      dictateText: 'Section and its items',
+      speak: '🎤 Speak',
+      stopSpeaking: '■ Stop',
+      cantDictate: "Dictation isn't available here: use your keyboard's microphone.",
+      noMic: 'No access to the microphone.',
+      firstDictation: 'Speak downloads a 35 MB speech model once; then it all stays on this device.',
+      downloading: (got, total) => `Downloading the speech model: ${got} of ${total} MB`,
+      loadingModel: 'Loading the speech model…',
+      listening: 'Listening…',
+      dictateName: 'Name the section on the first line.',
       duplicate: 'Duplicate list',
       deleteList: 'Delete list',
       startNew: 'Start a new list',
@@ -370,6 +409,18 @@
       addSection: 'Добавить раздел',
       newSection: 'Новый раздел', // the shorter words keep the actions on one line
       sectionFromBill: 'Добавить раздел по чеку',
+      dictateSection: 'Надиктовать раздел',
+      dictateHint: 'Первая строка — название раздела, каждая следующая — пункт. Делайте паузу между пунктами.',
+      dictateText: 'Раздел и его пункты',
+      speak: '🎤 Говорить',
+      stopSpeaking: '■ Стоп',
+      cantDictate: 'Здесь диктовка недоступна: используйте микрофон клавиатуры.',
+      noMic: 'Нет доступа к микрофону.',
+      firstDictation: 'Кнопка «Говорить» один раз скачает модель речи на 35 МБ; дальше всё остаётся на этом устройстве.',
+      downloading: (got, total) => `Скачивается модель речи: ${got} из ${total} МБ`,
+      loadingModel: 'Загружается модель речи…',
+      listening: 'Слушаю…',
+      dictateName: 'Назовите раздел в первой строке.',
       duplicate: 'Копировать',
       deleteList: 'Удалить',
       startNew: 'Создать новый список',
@@ -928,6 +979,95 @@
     tg.HapticFeedback?.notificationOccurred('success');
     mutate(() => { items = [...items, { id: 'tmp-' + newId(), text, done: false, header: true, saving: true, bills: [{ url, amount }] }]; },
            () => api('POST', `/lists/${listId}/bills`, { url, text }));
+  }
+
+  // Dictating a section, on the device: TinyASR (static/asr) hears the microphone and types
+  // into the box, each phrase it settles on cut into lines at its punctuation. Its model
+  // (35 MB, from ASR_MODELS) is downloaded once, when Speak is first tapped, and kept on the
+  // device. Without WebAssembly or a microphone the box still takes typing, pasting or the
+  // keyboard's own dictation. Nothing is saved until Add section.
+  const canDictate = typeof WebAssembly === 'object' && !!window.AudioWorkletNode && !!navigator.mediaDevices?.getUserMedia;
+  const ASR_LANG = /^(ru|uk)(-|$)/i.exec(tg?.initDataUnsafe?.user?.language_code || '')?.[1].toLowerCase() || 'en';
+  const dictation = () => import('/asr/dictate.js');
+  let stopMic = null;  // while listening: stops, resolving once the last words are in the box
+
+  async function openDictation() {
+    if (stopped) return;
+    $('dictate-text').value = '';
+    $('dictate-mic').hidden = !canDictate;
+    $('dictate-dialog').hidden = false;
+    showListening();
+    if (canDictate && await (await dictation()).cached(ASR_MODELS).catch(() => false)) startListening();
+    else {
+      if (canDictate) showLive(T.firstDictation);
+      $('dictate-text').focus();
+    }
+  }
+
+  function closeDictation() {
+    stopListening();
+    $('dictate-dialog').hidden = true;
+  }
+
+  const showLive = text => { $('dictate-live').textContent = text; };
+
+  // A phrase is cut at its punctuation (not a dot inside a number), each piece a line.
+  function addDictated(phrase) {
+    const box = $('dictate-text');
+    const lines = phrase.split(/[,;.!?…]+(?=\s|$)/).map(l => l.trim()).filter(Boolean);
+    if (!lines.length) return;
+    box.value = (box.value.replace(/\s+$/, '') + '\n' + lines.join('\n')).replace(/^\n/, '') + '\n';
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function startListening() {
+    if (stopMic) return;
+    stopMic = () => Promise.resolve(); // listening from here on, so a second tap waits
+    showListening();
+    showLive(T.loadingModel);
+    try {
+      const stop = await (await dictation()).listen(ASR_MODELS, ASR_LANG, m => {
+        if (m.type === 'progress' && m.total) showLive(T.downloading(Math.round(m.got / 1e6), Math.round(m.total / 1e6)));
+        else if (m.type === 'ready' && stopMic) showLive(T.listening);
+        else if (m.type === 'live' && stopMic) showLive(m.text || T.listening);
+        else if (m.type === 'phrase') addDictated(m.text);
+        else if (m.type === 'error') { stopListening(); toast(T.cantDictate); }
+      });
+      if (stopMic) stopMic = stop;
+      else stop(); // closed meanwhile
+    } catch (e) {
+      stopMic = null;
+      showListening();
+      toast(e?.name === 'NotAllowedError' ? T.noMic : T.cantDictate);
+    }
+  }
+
+  function stopListening() {
+    const stop = stopMic;
+    stopMic = null;
+    showListening();
+    return stop ? stop() : Promise.resolve();
+  }
+
+  function showListening() {
+    const on = !!stopMic;
+    $('dictate-mic').textContent = on ? T.stopSpeaking : T.speak;
+    $('dictate-mic').classList.toggle('on', on);
+    if (!on) showLive('');
+  }
+
+  async function addDictatedSection() {
+    await stopListening();
+    const lines = $('dictate-text').value.split('\n').map(l => l.trim().replace(/\s+/g, ' ').slice(0, 500)).filter(Boolean);
+    if (!lines.length) return toast(T.dictateName);
+    const [text, ...rest] = lines;
+    const texts = rest.slice(0, 199);
+    closeDictation();
+    tg.HapticFeedback?.notificationOccurred('success');
+    mutate(() => {
+      items = [...items, { id: 'tmp-' + newId(), text, done: false, header: true, saving: true },
+               ...texts.map(t => ({ id: 'tmp-' + newId(), text: t, done: false, saving: true }))];
+    }, () => api('POST', `/lists/${listId}/sections`, { text, items: texts }));
   }
 
   function addBill(id, url, amount) {
@@ -1636,6 +1776,11 @@
     $('scan-section').innerHTML = QR_ICON;
     $('scan-section').hidden = !canScan;
     $('scan-section').onclick = () => scanBill(null);
+    $('dictate-section').onclick = openDictation;
+    $('dictate-form').onsubmit = e => { e.preventDefault(); addDictatedSection(); };
+    $('dictate-mic').onclick = () => stopMic ? stopListening() : startListening();
+    $('dictate-cancel').onclick = closeDictation;
+    $('dictate-dialog').onclick = e => { if (e.target === $('dictate-dialog')) closeDictation(); };
     $('duplicate').onclick = duplicateList;
     $('new-list').onclick = $('add-list').onclick = newList;
     $('menu').onclick = showLists;
@@ -1649,6 +1794,7 @@
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
       if (!$('bill-dialog').hidden) closeBillDialog();
+      else if (!$('dictate-dialog').hidden) closeDictation();
       else closeLists();
     });
     $('bill-form').onsubmit = e => { e.preventDefault(); addBillSection(); };

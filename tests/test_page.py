@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 import pytest
 from werkzeug.serving import make_server
 
-from api import create_app
+from api import create_app, page_headers
 from test_app import LIST, TOKEN, MemoryStore, sign
 
 playwright_api = pytest.importorskip("playwright.sync_api")
@@ -380,6 +380,104 @@ def test_section_adds_its_first_item(app, store):
     assert page.locator("#list .item-entry").count() == 0
 
 
+# Dictation's worker (static/asr/worker.js), faked: the page, static/asr/dictate.js and the
+# audio worklet are real, on Chromium's fake microphone. It reports a download, says what it
+# hears once audio comes, and gives its final phrases when stopped.
+FAKE_ASR_WORKER = """
+let audio = 0;
+const words = (...ws) => ws.map(text => ({ text }));
+onmessage = ({ data: m }) => {
+  if (m.type === 'init') {
+    postMessage({ type: 'progress', got: 17e6, total: 35e6 });
+    postMessage({ type: 'ready' });
+  } else if (m.type === 'audio' && ++audio === 3) {
+    postMessage({ type: 'events', ev: [{ type: 'partial', open: words('Market.'), tail: words('Bread') }] });
+  } else if (m.type === 'stop') {
+    postMessage({ type: 'events', ev: [
+      { type: 'commit', words: words('Market.') },
+      { type: 'commit', words: words('Bread,', 'cheese,', '1.5', 'kg', 'olives.') }] });
+    postMessage({ type: 'stopped' });
+  }
+};
+"""
+
+
+def fake_asr(a):
+    a.context.route(a.url + "/asr/worker.js",
+                    lambda route, _: route.fulfill(body=FAKE_ASR_WORKER, content_type="text/javascript",
+                                                   headers=page_headers(".", "/asr")))
+    return a
+
+
+def test_dictated_section_is_one_request(app, store):
+    add(store, LIST, "milk")
+    a = fake_asr(app())
+    page = a.open().page
+    page.locator("#list li .text", has_text="milk").wait_for()
+    page.get_by_role("button", name="Dictate a section").click()
+    # The model isn't on the device yet: nothing starts until Speak.
+    page.locator("#dictate-live", has_text="35 MB").wait_for()
+    page.click("#dictate-mic")
+    page.locator("#dictate-live", has_text="Market. Bread").wait_for()
+    assert page.locator("#dictate-mic").text_content() == "■ Stop"
+    if os.environ.get("SCREENSHOT"):
+        page.screenshot(path=os.environ["SCREENSHOT"])
+    # Add section stops listening first, so the last phrases go in too; a dot in a number doesn't cut it.
+    page.get_by_role("button", name="Add section").last.click()
+    page.locator("#dictate-dialog").wait_for(state="hidden")
+    assert rows(page) == ["milk", "Bread", "cheese", "1.5 kg olives"]  # before the server answers
+    until(lambda: len(store.items) == 5)
+    page.wait_for_timeout(200)
+    assert writes(a) == [("POST", f"/lists/{LIST}/sections")]
+    order = [(i["text"], i.get("header", False)) for i in store.list_items(LIST, store.orders[LIST])]
+    assert order == [("milk", False), ("Market", True), ("Bread", False), ("cheese", False),
+                     ("1.5 kg olives", False)]
+
+
+def test_dictation_falls_back_to_typing(app, store):
+    """Without what on-device dictation needs (here, audio worklets), the box takes typing."""
+    add(store, LIST, "milk")
+    a = app()
+    a.page.add_init_script("delete window.AudioWorkletNode;")
+    page = a.open().page
+    page.locator("#list li .text", has_text="milk").wait_for()
+    page.get_by_role("button", name="Dictate a section").click()
+    assert page.locator("#dictate-mic").is_hidden()
+    page.fill("#dictate-text", " Home \n\n soap \n")
+    page.get_by_role("button", name="Add section").last.click()
+    until(lambda: len(store.items) == 3)
+    assert [i["text"] for i in store.list_items(LIST, store.orders[LIST])] == ["milk", "Home", "soap"]
+
+
+@pytest.mark.skipif(not os.environ.get("TINYASR_MODELS"), reason="needs TINYASR_MODELS and TINYASR_SPEECH")
+def test_dictation_with_the_real_model(server, store):
+    """TinyASR itself, on a recording played as the microphone: TINYASR_MODELS is a folder with
+    en-ru-uk.tzf.gz and silero_vad.onnx.gz (as .github/scripts/upload_asr_models.sh gets them),
+    TINYASR_SPEECH a WAV file of English speech naming "bread" (espeak-ng -w makes one)."""
+    models, speech = os.environ["TINYASR_MODELS"], os.environ["TINYASR_SPEECH"]
+    bucket = re.search(r"const ASR_MODELS = '([^']+)'", page_source()).group(1)
+    with playwright_api.sync_playwright() as p:
+        b = p.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                                    f"--use-file-for-fake-audio-capture={speech}"])
+        try:
+            a = App(b, server)
+            a.context.route(bucket + "*", lambda route, req: route.fulfill(
+                body=open(os.path.join(models, req.url[len(bucket):]), "rb").read(),
+                headers={"Access-Control-Allow-Origin": "*", "Content-Type": "application/octet-stream"}))
+            page = a.open().page
+            page.locator("#empty").wait_for()
+            page.get_by_role("button", name="Dictate a section").click()
+            page.click("#dictate-mic")
+            until(lambda: "bread" in page.input_value("#dictate-text").lower()
+                  or "bread" in (page.text_content("#dictate-live") or "").lower(), timeout=90)
+            page.click("#dictate-mic")  # stop: the last phrase goes in
+            until(lambda: "bread" in page.input_value("#dictate-text").lower(), timeout=10)
+            print(repr(page.input_value("#dictate-text")))
+            a.close()
+        finally:
+            b.close()
+
+
 def test_mic_test_opens_from_the_mini_app(browser, server):
     """?startapp=mictest opens the microphone test, which hears Chromium's fake microphone."""
     a = App(browser, server, start_param="mictest")
@@ -495,7 +593,7 @@ def test_page_weight():
     the budget only for a change worth the extra bytes."""
     with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), "rb") as f:
         size = len(gzip.compress(f.read()))
-    assert size < 24_000, f"index.html is {size} bytes gzipped"
+    assert size < 25_000, f"index.html is {size} bytes gzipped"
 
 
 @pytest.mark.parametrize("lang, url", [

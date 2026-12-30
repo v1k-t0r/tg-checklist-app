@@ -34,6 +34,16 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   section with items or bills asks first). Collapsed sections are remembered on each device,
   not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
+- **Dictate a section:** tap 🎤 next to **Add**, then **Speak**, and say the section's name,
+  then its items, pausing after each: each sentence or comma starts a new line, the first
+  line being the section's name. Fix anything in the box, then tap **Add section**: the
+  section and its items go in at the end of the list, all at once. The speech is recognized on
+  your phone, by [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's own recognizer:
+  nothing you say leaves it. The first **Speak** downloads its 35 MB model, which stays on the
+  device; after that, dictation starts as the box opens, though loading the model takes a few
+  seconds on each visit. It hears English, Russian or Ukrainian, as your Telegram's language
+  says (English for any other). Where it can't run (no microphone access, or an old phone or
+  browser), type the lines, paste them, or use the keyboard's microphone.
 - **Bills:** on a phone, tap a section's QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> and scan the QR code on a fiscal
   receipt (Montenegro's, `mapr.tax.gov.me`). Or tap the QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> next to **Add section**
   to scan one into a new section: name it in the dialog that opens (left empty, it's "Bill" and
@@ -95,6 +105,7 @@ Messages you might see:
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
 | `README.ru.md` | Usage in Russian, which the app's **How to use** opens for Russian users |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
+| `static/asr/` | On-device dictation: `dictate.js` (imported by the page), its worker running TinyASR, the audio worklet, TinyASR's WebAssembly (pinned, built upstream) and the licenses; served at `/asr` with headers of their own (`app.yaml`) |
 | `static/mic-test.html` | A check of what on-device dictation needs (microphone, WebAssembly), served by the app at `/mic-test`; the mini app opens it with `?startapp=mictest` |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |
@@ -178,7 +189,18 @@ terraform import google_app_engine_application.app $PROJECT_ID
 terraform import google_firestore_database.default "projects/$PROJECT_ID/databases/(default)"
 ```
 
-State lives in that bucket, which Terraform itself does not manage, and is locked during
+Dictation's speech model goes in the bucket Terraform made for it (`terraform/asr.tf`),
+public and in a US region of the free tier. Put it there once, and again only for a new
+TinyASR version; the script checks the files against the hashes `static/asr/worker.js` has:
+
+```sh
+.github/scripts/upload_asr_models.sh "$(terraform output -raw asr_models_bucket)"
+```
+
+The page names the bucket in `ASR_MODELS` (`static/index.html`), and its CSP and the `/asr`
+handler's in `app.yaml` allow it: with another project ID, change all three.
+
+Terraform's state lives in the state bucket made above, which Terraform itself does not manage, and is locked during
 runs. If you already applied with local state, add `-migrate-state` to `init`.
 `terraform destroy` is blocked on purpose: an App Engine app can't be deleted, and the
 database holds the data. To remove everything, delete the project.
@@ -327,6 +349,10 @@ versions or heavy use do not.
   list size (see `store.py`). That is about 69 viewer-hours a day on the free quota. Writes
   are capped below the free quota (see [Abuse limits](#abuse-limits)).
 - **Build images:** a cleanup policy keeps the newest 3 (`terraform/images.tf`).
+- **Speech model:** 35 MB stored, and 35 MB downloaded by each device the first time it
+  dictates. Both fit Cloud Storage's always-free tier (5 GB stored and 100 GB of downloads a
+  month, in a US region), about 2,800 first dictations a month; past that, downloads cost
+  about $0.12 a GB.
 - **Cron:** one Cloud Scheduler job; free within Scheduler's 3 free jobs per billing account,
   else $0.10 a month.
 
@@ -371,6 +397,7 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `PATCH /lists/:id` | `{"name"}` | the list's id and name (1-100 characters); creates the list if needed |
 | `POST /lists/:id/items` | `{"text", "header"?, "after"?}` | 201 and the item (a section header if `header` is true), last in the list, or right after the item `after` while that's in it; creates the list if needed |
 | `POST /lists/:id/bills` | `{"url", "text"?}` | 201 and a new section named `text` with that scanned bill in it; "Bill DD.MM.YYYY" (the bill's date) if `text` is missing or blank; creates the list if needed |
+| `POST /lists/:id/sections` | `{"text", "items"?}` | 201 and the new rows: a section named `text`, last in the list, with the items `items` (texts, in order) in it, all in one change; 409 and nothing added if the list can't hold them all; creates the list if needed |
 | `POST /lists/:id/copy` | `{"to"}` | 201 and the new list's id and name; copies the list to the new id `to`, items unchecked (409 if `to` exists) |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `POST /items/:id/bills` | `{"url"}` or `{"id", "amount"}` | 201 and the section with the bill added: a scanned bill, its `amount` (cents) read from the link's `prc`, or an amount in cents typed in, with an id of 16 hex digits the client makes; 400 if the link isn't a bill or the item isn't a section, 409 past 50 bills |
