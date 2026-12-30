@@ -106,7 +106,14 @@ class FirestoreStore:
         after the item after, or last if after is None or no longer in the list.
 
         Returns True if the list was created."""
-        ref = self._list(item["list_id"])
+        return self.add_items([item], after)
+
+    def add_items(self, items, after=None):
+        """add_item for several items of one list, in one transaction: all go in, in
+        their order, right after after (or last), or none do if the list can't hold
+        them all."""
+        list_id = items[0]["list_id"]
+        ref = self._list(list_id)
 
         @firestore.transactional
         def txn(tx):
@@ -114,17 +121,18 @@ class FirestoreStore:
             lst = doc.to_dict() if doc.exists else {"version": 0, "item_count": 0}
             if lst.get("deleted"):
                 raise Gone
-            if lst["item_count"] >= MAX_ITEMS:
+            if lst["item_count"] + len(items) > MAX_ITEMS:
                 raise ListFull
-            order = self._full_order(tx, item["list_id"], lst)
+            order = self._full_order(tx, list_id, lst)
             tx.set(ref, {
-                "id": item["list_id"],
+                "id": list_id,
                 "version": lst["version"] + 1,
-                "item_count": lst["item_count"] + 1,
-                "order": insert_after(order, after, item["id"]),
-                **_change(item),
+                "item_count": lst["item_count"] + len(items),
+                "order": insert_after(order, after, *(i["id"] for i in items)),
+                **_change(items[-1]),
             }, merge=True)  # keep the name
-            tx.create(self._item(item["id"]), item)
+            for item in items:
+                tx.create(self._item(item["id"]), item)
             return not doc.exists
 
         return self._run(txn)
@@ -347,10 +355,10 @@ class FirestoreStore:
         return [i["id"] for i in sort_items(items, order)]
 
 
-def insert_after(order, after, item_id):
-    """order with item_id right after after, or last if after isn't in it."""
+def insert_after(order, after, *item_ids):
+    """order with item_ids right after after, or last if after isn't in it."""
     at = order.index(after) + 1 if after in order else len(order)
-    return order[:at] + [item_id] + order[at:]
+    return order[:at] + list(item_ids) + order[at:]
 
 
 def _change(fields):

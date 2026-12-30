@@ -22,6 +22,12 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
     CloudStorage, polling, requests per change, a 200-row list's load and redraw times,
     page weight. Its budgets have room for CI's slower runners.
   - Change `COSTS` or a budget only for a change that's meant to cost more, and say so.
+- Dictation (`static/asr/`) runs TinyASR in a worker. Its WebAssembly is vendored from the
+  upstream commit named in `worker.js`; the model's hashes are in `worker.js` and
+  `.github/scripts/upload_asr_models.sh` (which checks they agree), and its bucket in
+  `ASR_MODELS` (`index.html`) and both CSPs in `app.yaml`. The page tests fake the worker; to
+  run the real model: `TINYASR_MODELS=<folder with the two .gz files> TINYASR_SPEECH=<WAV>
+  pytest tests/test_page.py -k real_model` (`espeak-ng -w` makes the WAV).
 - Any edit to `index.html`'s inline `<script>` or `<style>` changes its CSP hash: copy the new
   hash that `tests/test_headers.py` prints into `app.yaml`. The page may load scripts only from
   itself and telegram.org, and may not use inline event handlers or `style` attributes.
@@ -30,15 +36,26 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
 
 - Pushing to `master` deploys: GitHub Actions tests and scans while it deploys version
   `r<run>-<attempt>` without traffic, then (all passed) moves all traffic to it and deletes
-  the other versions; a failed test deletes the new version instead. A push that changes
-  only paths in `deploy.yml`'s `paths-ignore` doesn't deploy: docs, `.claude/`, `terraform/`,
-  `branding/` and most of `.github/` (scripts, rulesets, the other workflows, Dependabot).
+  the other versions but `preview`; a failed test deletes the new version instead. A push
+  that changes only paths in `deploy.yml`'s `paths-ignore` doesn't deploy: docs, `.claude/`,
+  `terraform/`, `branding/` and most of `.github/` (scripts, rulesets, the other workflows,
+  Dependabot).
+- Run by hand (Actions > Deploy > Run workflow) on another branch, the workflow tests and
+  scans it, then deploys it as version `preview` (replacing the last; no traffic, no
+  instance kept, kept by `master` deploys) as `github-preview`, which can't move traffic.
+  In Telegram it's a second Mini App on its URL (`terraform output preview_url`); it uses the
+  live Firestore and bot token. At most `PREVIEW_DEPLOYS_PER_DAY` (default 5) a day; the
+  "Stop preview" workflow (`preview-stop.yml`, run on `master`) deletes it. See README.md
+  "Previews from a branch".
 - Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
-  the same workflow's test and scan jobs only, whatever they change; merging one deploys it.
+  the same workflow's test, scan and zap jobs only, whatever they change; merging one deploys
+  it. `zap` is ZAP's baseline scan of the app run on the runner (`tests/serve.py`), so a
+  finding that would stop `dast` after a merge shows up on the pull request; `master` runs
+  skip it (`dast` scans the deployed version instead).
 - The `master` ruleset (`.github/rulesets/master.json`, imported in Settings > Rules) makes
-  pull requests squash-merge only, after `test`, `scan` and CodeQL pass, and requires signed
-  commits. Admins bypass it, so pushing to `master` still deploys. If a check's job is
-  renamed, update the ruleset too, or pull requests wait for it for ever.
+  pull requests squash-merge only, after `test`, `scan`, `zap` and CodeQL pass, and requires
+  signed commits. Admins bypass it, so pushing to `master` still deploys. If a check's job is
+  renamed, update the ruleset too (and import it again), or pull requests wait for it for ever.
 - The tools pinned by checksum or digest (Trivy, gitleaks, the emulator jar, ZAP) are checked
   weekly by `.github/workflows/pins.yml`, which keeps an issue open while any is behind a
   release at least 7 days old (as Dependabot's cooldown). Check Trivy's signature with cosign.

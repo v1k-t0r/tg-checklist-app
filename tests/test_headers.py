@@ -69,3 +69,20 @@ def test_version(client):
     assert set(r.json) == {"version", "revision"}
     for name, value in SECURITY_HEADERS.items():
         assert r.headers[name] == value
+
+
+def test_asr_files(client):
+    """Dictation's files (served by app.yaml's /asr handler in production) with its headers:
+    WebAssembly and the model bucket allowed, and the page's isolation for its worker."""
+    headers = page_headers(".", "/asr")
+    for name in ("worker.js", "dictate.js", "capture.js", "tinyasr.wasm", "tinyasr-relaxed.wasm"):
+        r = client.get("/asr/" + name)
+        assert r.status_code == 200, name
+        for header, value in headers.items():
+            assert r.headers[header] == value, (name, header)
+    assert "'wasm-unsafe-eval'" in headers["Content-Security-Policy"]
+    with open("static/index.html") as f:
+        bucket = re.search(r"const ASR_MODELS = '(https://[^/]+/[^/]+/)", f.read()).group(1)
+    assert f"connect-src 'self' {bucket}" in headers["Content-Security-Policy"]
+    page = page_headers(".")["Content-Security-Policy"]
+    assert "worker-src 'self'" in page and bucket in page

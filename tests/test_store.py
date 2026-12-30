@@ -252,6 +252,20 @@ def test_missing_item(store):
     assert meta(store) is None
 
 
+def test_add_items(store, monkeypatch):
+    store.add_item(new_item(item_id="a"))
+    store.add_item(new_item(item_id="b"))
+    section = [new_item(item_id="h") | {"header": True}, new_item(item_id="i")]
+    assert store.add_items(section, after="a") is False
+    assert meta(store)["order"] == list("ahib")
+    assert (meta(store)["item_count"], meta(store)["version"]) == (4, 3)
+    monkeypatch.setattr(store_module, "MAX_ITEMS", 5)
+    with pytest.raises(ListFull):  # all or nothing
+        store.add_items([new_item(item_id="x"), new_item(item_id="y")])
+    assert [i["id"] for i in store.list_items("L")] == list("abhi")
+    assert store.add_items([new_item(list_id="new", item_id="n")]) is True
+
+
 def test_list_full(store, monkeypatch):
     monkeypatch.setattr(store_module, "MAX_ITEMS", 1)
     store.add_item(new_item(item_id="a"))

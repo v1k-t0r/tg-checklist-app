@@ -28,17 +28,33 @@ handlers:
     secure: always
     # tests/test_headers.py checks the hashes against index.html's inline
     # <script> and <style>; when they change, it prints the new ones.
-    # frame-ancestors: Telegram Web shows Mini Apps in a frame.
+    # frame-ancestors: Telegram Web shows Mini Apps in a frame. 'self' scripts: dictation's audio
+    # worklet (static/asr); its worker's own policy is below, repeated here (WebAssembly and the
+    # model bucket) for browsers that apply the page's policy to its workers.
     http_headers:
-      Content-Security-Policy: "default-src 'none'; script-src 'sha256-DfZ6suslrP0U8tmYQv/bfoP/Jb/l3tqymhvxAu955Yw=' https://telegram.org; style-src 'sha256-TWBTvNco/ztTut+DNSnzmCT27+lflrV8RRZ/4TGBDM0='; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
+      Content-Security-Policy: "default-src 'none'; script-src 'sha256-cyB7lQinzDWQnd4/Hrq6GZ9N/aK4BWLsJUXnGF/iFXk=' 'self' 'wasm-unsafe-eval' https://telegram.org; style-src 'sha256-FmRATmvO7flfVWcs8g6FIehXZRNgcViEl7PxpK5hzZw='; worker-src 'self'; connect-src 'self' https://storage.googleapis.com/tg-checklist-app-asr-models/; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
       Strict-Transport-Security: max-age=31536000
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
-      Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+      Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()
       Cross-Origin-Opener-Policy: same-origin
       Cross-Origin-Resource-Policy: same-origin
       # credentialless still lets the Telegram script load
       Cross-Origin-Embedder-Policy: credentialless
+
+  # Dictation (static/asr): its worker, audio worklet and TinyASR's WebAssembly. The worker
+  # compiles the WebAssembly and downloads the model from its bucket's folder.
+  - url: /asr
+    static_dir: static/asr
+    expiration: 1h
+    secure: always
+    http_headers:
+      Content-Security-Policy: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://storage.googleapis.com/tg-checklist-app-asr-models/"
+      Strict-Transport-Security: max-age=31536000
+      X-Content-Type-Options: nosniff
+      Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()
+      Cross-Origin-Embedder-Policy: credentialless
+      Cross-Origin-Resource-Policy: same-origin
 
   - url: /_ah/warmup
     script: auto

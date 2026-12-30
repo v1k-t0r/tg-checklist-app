@@ -90,15 +90,20 @@ class MemoryStore:
         self.changes[list_id] = change
 
     def add_item(self, item, after=None):
-        if item["list_id"] in self.deleted:
+        return self.add_items([item], after)
+
+    def add_items(self, items, after=None):
+        list_id = items[0]["list_id"]
+        if list_id in self.deleted:
             raise store_module.Gone
-        if len(self.list_items(item["list_id"])) >= store_module.MAX_ITEMS:
+        if len(self.list_items(list_id)) + len(items) > store_module.MAX_ITEMS:
             raise store_module.ListFull
-        created = self.list_version(item["list_id"]) == 0
-        order = [i["id"] for i in self.list_items(item["list_id"], self.orders.get(item["list_id"], []))]
-        self.items[item["id"]] = item
-        self.orders[item["list_id"]] = store_module.insert_after(order, after, item["id"])
-        self._bump(item["list_id"], item)
+        created = self.list_version(list_id) == 0
+        order = [i["id"] for i in self.list_items(list_id, self.orders.get(list_id, []))]
+        for item in items:
+            self.items[item["id"]] = item
+        self.orders[list_id] = store_module.insert_after(order, after, *(i["id"] for i in items))
+        self._bump(list_id, items[-1])
         return created
 
     def patch_item(self, item_id, changes):
@@ -535,6 +540,27 @@ def test_bill_section(client, auth):
         assert add(bad).status_code == 400, bad
     client.delete(url, headers=auth)
     assert add({"url": link}).status_code == 410
+
+
+def test_dictated_section(client, auth, monkeypatch):
+    url = f"/lists/{LIST}"
+    add = lambda body: client.post(url + "/sections", json=body, headers=auth)
+    client.post(url + "/items", json={"text": "tea"}, headers=auth)
+    r = add({"text": " Market ", "items": ["milk", " eggs "]})
+    assert r.status_code == 201
+    assert [(i["text"], i.get("header", False)) for i in r.json] == [
+        ("Market", True), ("milk", False), ("eggs", False)]
+    assert add({"text": "Empty"}).status_code == 201  # a section with no items yet
+    got = client.get(url, headers=auth).json["items"]
+    assert [i["text"] for i in got] == ["tea", "Market", "milk", "eggs", "Empty"]
+    for bad in ({}, {"text": " "}, {"text": "x", "items": "milk"}, {"text": "x", "items": ["milk", ""]},
+                {"text": "x", "items": [5]}, {"text": "x", "items": ["y"] * store_module.MAX_ITEMS}):
+        assert add(bad).status_code == 400, bad
+    monkeypatch.setattr(store_module, "MAX_ITEMS", 7)
+    assert add({"text": "Home", "items": ["a", "b"]}).status_code == 409  # all or nothing
+    assert len(client.get(url, headers=auth).json["items"]) == 5
+    client.delete(url, headers=auth)
+    assert add({"text": "Late"}).status_code == 410
 
 
 # --- share messages ---

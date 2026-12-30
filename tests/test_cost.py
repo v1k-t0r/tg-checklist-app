@@ -116,6 +116,8 @@ CALLS = {
                                           json={"text": "Home", "header": True}),
     "add section from bill": lambda call, ids: call("post", f"/lists/{LIST}/bills",
                                                     json={"url": BILL.replace("iic=1", "iic=2")}),
+    "dictate section": lambda call, ids: call("post", f"/lists/{LIST}/sections",
+                                              json={"text": "Home", "items": ["soap", "salt"]}),
     "check item": lambda call, ids: call("patch", f"/items/{ids['milk']}", json={"done": True}),
     "rename section": lambda call, ids: call("patch", f"/items/{ids['shop']}", json={"text": "Market"}),
     "add amount": lambda call, ids: call("post", f"/items/{ids['shop']}/bills",
@@ -143,6 +145,7 @@ COSTS = {
     "add item to section": (1, 2),
     "add section": (1, 2),
     "add section from bill": (1, 2),
+    "dictate section": (1, 4),  # the list, the section and its 2 items
     "check item": (1, 2),
     "rename section": (1, 2),
     "add amount": (1, 2),

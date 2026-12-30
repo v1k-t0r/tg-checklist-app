@@ -34,6 +34,18 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   section with items or bills asks first). Collapsed sections are remembered on each device,
   not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
+- **Dictate a section:** tap 🎤 next to **Add**, then **Speak**, and say the section's name,
+  then its items, pausing after each: each sentence or comma starts a new line, with a
+  capital, the first line being the section's name. Fix anything in the box, then tap **Add section**: the
+  section and its items go in at the end of the list, all at once. The speech is recognized on
+  your phone, by [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's own recognizer:
+  nothing you say leaves it. The first **Speak** downloads its 35 MB model, which stays on the
+  device; after that, dictation starts as the box opens, though loading the model takes a few
+  seconds on each visit. It hears one language at a time: English, Russian or Ukrainian, as
+  chosen with **EN**, **RU** or **UA** at the top of the box (switching while you speak keeps
+  what's in the box and goes on in the new one). It starts with your Telegram's language
+  (English for any other), then keeps your last choice on the device. Where it can't run (no microphone access, or an old phone or
+  browser), type the lines, paste them, or use the keyboard's microphone.
 - **Bills:** on a phone, tap a section's QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> and scan the QR code on a fiscal
   receipt (Montenegro's, `mapr.tax.gov.me`). Or tap the QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> next to **Add section**
   to scan one into a new section: name it in the dialog that opens (left empty, it's "Bill" and
@@ -95,6 +107,7 @@ Messages you might see:
 | `static/index.html` | The whole frontend; App Engine serves it directly, without the app |
 | `README.ru.md` | Usage in Russian, which the app's **How to use** opens for Russian users |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
+| `static/asr/` | On-device dictation: `dictate.js` (imported by the page), its worker running TinyASR, the audio worklet, TinyASR's WebAssembly (pinned, built upstream) and the licenses; served at `/asr` with headers of their own (`app.yaml`) |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |
@@ -177,7 +190,18 @@ terraform import google_app_engine_application.app $PROJECT_ID
 terraform import google_firestore_database.default "projects/$PROJECT_ID/databases/(default)"
 ```
 
-State lives in that bucket, which Terraform itself does not manage, and is locked during
+Dictation's speech model goes in the bucket Terraform made for it (`terraform/asr.tf`),
+public and in a US region of the free tier. Put it there once, and again only for a new
+TinyASR version; the script checks the files against the hashes `static/asr/worker.js` has:
+
+```sh
+.github/scripts/upload_asr_models.sh "$(terraform output -raw asr_models_bucket)"
+```
+
+The page names the bucket in `ASR_MODELS` (`static/index.html`), and its CSP and the `/asr`
+handler's in `app.yaml` allow it: with another project ID, change all three.
+
+Terraform's state lives in the state bucket made above, which Terraform itself does not manage, and is locked during
 runs. If you already applied with local state, add `-migrate-state` to `init`.
 `terraform destroy` is blocked on purpose: an App Engine app can't be deleted, and the
 database holds the data. To remove everything, delete the project.
@@ -223,20 +247,24 @@ and sends it with `Telegram.WebApp.shareMessage`. Without `MINI_APP_LINK`, on Te
 
 ### 5. Deploy from GitHub Actions
 
-Set the three values from `terraform output github_variables` under **Settings > Secrets and
+Set the values from `terraform output github_variables` under **Settings > Secrets and
 variables > Actions > Variables**. There is no key to store: GitHub's OIDC token is exchanged
 for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except those that change only
 the paths in its `paths-ignore`: docs, Terraform, branding and the other workflows) or
-manually; on every pull request, Dependabot's among them, it only tests and scans.
+manually (on another branch, as a preview: see below); on every pull request, Dependabot's
+among them, it only tests and scans (`test`, `scan` and `zap`, below).
 The `master` ruleset (`.github/rulesets/master.json`; import it under **Settings > Rules >
 Rulesets > New ruleset > Import a ruleset**) lets a pull request merge only by squashing,
 once those checks and CodeQL pass, and requires signed commits. Repository admins bypass
 it, so a signed push to `master` still deploys directly.
-It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history and, at the
-same time, deploys a version without traffic and checks that it starts. ZAP then scans
-that version, in a job without Google Cloud credentials; any finding not accepted in
+It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history; on pull
+requests and previews also `zap`, a ZAP baseline scan of the app run on the runner
+(`tests/serve.py`: the in-memory store, and `app.yaml`'s headers on the page and dictation's
+files), which needs no deploy. On `master` it skips that and, alongside the rest, deploys a
+version without traffic and checks that it starts. ZAP then scans
+that version (and dictation's worker, which its crawl can't find), in a job without Google Cloud credentials; any finding not accepted in
 `.zap/rules.tsv`, or a failed test or scan, stops the release. Otherwise the run moves
 traffic to it, deploys `cron.yaml`, **deletes every other version without traffic**, and
 creates the GitHub release for a new `VERSION`. A version that wasn't promoted is deleted too.
@@ -256,6 +284,29 @@ The last role is the powerful one: deployed code has all permissions of the app'
 App Engine gives that account the project-wide `Editor` role; `terraform/app_account.tf`
 replaces it with what the app and its builds need (Firestore, the bot token, logs, the staging
 bucket and the image repository). Push access to `master` still means access to the app's data.
+
+#### Previews from a branch
+
+**Actions > Deploy > Run workflow** on a branch other than `master` tests and scans it,
+then deploys it as the version `preview`, replacing the last one. It never gets traffic and
+keeps no instance running (`min_instances: 0`), so an idle preview costs nothing; `master`
+deploys keep it. Its URL stays the same: `terraform output preview_url`. To open it in
+Telegram, register that URL once as a second Mini App of the bot (BotFather's `/newapp`,
+short name `preview`, say) and open `https://t.me/<bot>/preview`, with `?startapp=<listId>`
+for a list. It shares the live app's Firestore and bot token: its lists are real lists.
+
+At most 5 previews a day (repository variable `PREVIEW_DEPLOYS_PER_DAY`): the preview job
+counts the workflow's runs by hand on other branches in the last 24 hours, cancelled ones
+aside, and fails past the limit. **Actions > Stop preview > Run workflow** (on `master`;
+`.github/workflows/preview-stop.yml`) deletes the preview, so nothing of it runs or answers
+until the next one.
+
+Both sign in through a pool of their own, as `github-preview`, which has the roles above but
+`appengine.serviceAdmin` and `cloudscheduler.admin`. So it can't move traffic or change cron
+jobs, even if the branch's copy of `deploy.yml` tries to. Only `deploy.yml` on a branch
+other than `master`, or `preview-stop.yml` on `master`, in a run started by hand by the
+repository's owner, can sign in, so Dependabot's branches and anyone else's can't. Set
+`GCP_PREVIEW_WIF_PROVIDER` and `GCP_PREVIEW_SA` from `terraform output github_variables`.
 
 ## Operations
 
@@ -303,6 +354,10 @@ versions or heavy use do not.
   list size (see `store.py`). That is about 69 viewer-hours a day on the free quota. Writes
   are capped below the free quota (see [Abuse limits](#abuse-limits)).
 - **Build images:** a cleanup policy keeps the newest 3 (`terraform/images.tf`).
+- **Speech model:** 35 MB stored, and 35 MB downloaded by each device the first time it
+  dictates. Both fit Cloud Storage's always-free tier (5 GB stored and 100 GB of downloads a
+  month, in a US region), about 2,800 first dictations a month; past that, downloads cost
+  about $0.12 a GB.
 - **Cron:** one Cloud Scheduler job; free within Scheduler's 3 free jobs per billing account,
   else $0.10 a month.
 
@@ -347,6 +402,7 @@ The calls below need `Authorization: tma <Telegram.WebApp.initData>`. Init data 
 | `PATCH /lists/:id` | `{"name"}` | the list's id and name (1-100 characters); creates the list if needed |
 | `POST /lists/:id/items` | `{"text", "header"?, "after"?}` | 201 and the item (a section header if `header` is true), last in the list, or right after the item `after` while that's in it; creates the list if needed |
 | `POST /lists/:id/bills` | `{"url", "text"?}` | 201 and a new section named `text` with that scanned bill in it; "Bill DD.MM.YYYY" (the bill's date) if `text` is missing or blank; creates the list if needed |
+| `POST /lists/:id/sections` | `{"text", "items"?}` | 201 and the new rows: a section named `text`, last in the list, with the items `items` (texts, in order) in it, all in one change; 409 and nothing added if the list can't hold them all; creates the list if needed |
 | `POST /lists/:id/copy` | `{"to"}` | 201 and the new list's id and name; copies the list to the new id `to`, items unchecked (409 if `to` exists) |
 | `PATCH /items/:id` | `{"text"?, "done"?}` | the item |
 | `POST /items/:id/bills` | `{"url"}` or `{"id", "amount"}` | 201 and the section with the bill added: a scanned bill, its `amount` (cents) read from the link's `prc`, or an amount in cents typed in, with an id of 16 hex digits the client makes; 400 if the link isn't a bill or the item isn't a section, 409 past 50 bills |

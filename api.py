@@ -6,7 +6,7 @@ import secrets
 import time
 from datetime import datetime, UTC
 
-from flask import Flask, abort, g, jsonify, request
+from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 import bills
@@ -241,6 +241,30 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
             limiter.list_created(g.user_id)
         return jsonify(to_json(item)), 201
 
+    @app.post("/lists/<list_id>/sections")
+    def add_section(list_id):
+        """Adds a section named text, last, with items (texts, in order) in it, all in
+        one change: what the page's dictation sends."""
+        check_id(LIST_ID, list_id)
+        body = json_body()
+        texts = body.get("items", [])
+        if not (isinstance(texts, list) and len(texts) < MAX_ITEMS):
+            abort(400, f"items must be a list of at most {MAX_ITEMS - 1} texts")
+        now = utcnow()
+        rows = [clean_text(body.get("text"))] + [clean_text(t) for t in texts]
+        # new_item_id is random past the time, so ids made in the same millisecond differ.
+        items = [{
+            "id": new_item_id(now),
+            "list_id": list_id,
+            "text": text,
+            "done": False,
+        } | ({"header": True} if i == 0 else {}) | change(now) for i, text in enumerate(rows)]
+        check_new_list(list_id)
+        limiter.reserve_writes(1 + len(items))  # the list, and each item
+        if store.add_items(items):
+            limiter.list_created(g.user_id)
+        return jsonify([to_json(i) for i in items]), 201
+
     @app.post("/lists/<list_id>/copy")
     def copy_list(list_id):
         """Copies the list to the new list "to", named "<name> (copy)" in the user's language, with all its
@@ -347,6 +371,12 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
             with open(os.path.join(app.root_path, "static", "index.html"), encoding="utf-8") as f:
                 return f.read(), page_headers(app.root_path)
 
+        @app.get("/asr/<name>")
+        def asr(name):
+            resp = send_from_directory(os.path.join(app.root_path, "static", "asr"), name)
+            resp.headers.update(page_headers(app.root_path, "/asr"))
+            return resp
+
     return app
 
 
@@ -367,22 +397,26 @@ def load_version(root):
     return {"version": version, "revision": revision}
 
 
+def inline_hash(page, tag):
+    """The CSP hash of the page's inline <tag> (one without attributes)."""
+    body = re.search(rf"<{tag}>(.*?)</{tag}>", page, re.S).group(1)
+    return "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+
+
 def load_privacy(root):
     """The privacy policy page, and a CSP allowing only its inline <style>."""
     with open(os.path.join(root, "static", "privacy.html"), encoding="utf-8") as f:
         page = f.read()
-    style = re.search(r"<style>(.*?)</style>", page, re.S).group(1)
-    digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
-    return page, f"default-src 'none'; style-src 'sha256-{digest}'; frame-ancestors 'none'"
+    return page, f"default-src 'none'; style-src {inline_hash(page, 'style')}; frame-ancestors 'none'"
 
 
-def page_headers(root):
-    """The page's headers from app.yaml's static handler."""
+def page_headers(root, url="/"):
+    """The headers of app.yaml's static handler for url: the page's, or dictation's files'."""
     import yaml  # requirements-dev.txt: only local runs serve the page
 
     with open(os.path.join(root, "app.yaml")) as f:
         handlers = yaml.safe_load(f)["handlers"]
-    return next(h["http_headers"] for h in handlers if h["url"] == "/")
+    return next(h["http_headers"] for h in handlers if h["url"] == url)
 
 
 def item_ids(body):
