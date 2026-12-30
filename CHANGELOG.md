@@ -3,6 +3,20 @@
 What changed in each version, for the people who use the app. Each section becomes the
 notes of that version's GitHub release.
 
+## 1.11.0
+
+- **Dictate a whole section:** tap 🎤 next to **Add**, then **Speak**, and say the section's
+  name and its items, pausing after each. Each item gets a line of its own, starting with a
+  capital; fix anything, then **Add section** adds them all at once.
+- Your speech is recognized on your phone, by TinyASR, Telegram's own speech recognizer:
+  nothing you say leaves it. The first time, it downloads a 35 MB speech model, which stays on
+  the phone.
+- It understands English, Russian and Ukrainian, one at a time: pick with **EN**, **RU** or
+  **UA**. It starts with your Telegram's language and remembers your choice.
+- Where dictation can't run, the box still takes typing or pasting.
+- The privacy policy says how dictation handles your voice.
+- Behind the scenes: changes can be tried in a preview before they're released.
+
 ## 1.10.0
 
 - **How to use** opens a guide to the app: at the bottom of the ☰ menu, and in an empty list.

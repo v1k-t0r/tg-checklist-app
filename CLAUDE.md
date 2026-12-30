@@ -48,11 +48,14 @@ Usage in Russian (the app's "How to use" links to both): keep it in step with Us
   "Stop preview" workflow (`preview-stop.yml`, run on `master`) deletes it. See README.md
   "Previews from a branch".
 - Pull requests to `master`, Dependabot's weekly ones among them (`.github/dependabot.yml`), run
-  the same workflow's test and scan jobs only, whatever they change; merging one deploys it.
+  the same workflow's test, scan and zap jobs only, whatever they change; merging one deploys
+  it. `zap` is ZAP's baseline scan of the app run on the runner (`tests/serve.py`), so a
+  finding that would stop `dast` after a merge shows up on the pull request; `master` runs
+  skip it (`dast` scans the deployed version instead).
 - The `master` ruleset (`.github/rulesets/master.json`, imported in Settings > Rules) makes
-  pull requests squash-merge only, after `test`, `scan` and CodeQL pass, and requires signed
-  commits. Admins bypass it, so pushing to `master` still deploys. If a check's job is
-  renamed, update the ruleset too, or pull requests wait for it for ever.
+  pull requests squash-merge only, after `test`, `scan`, `zap` and CodeQL pass, and requires
+  signed commits. Admins bypass it, so pushing to `master` still deploys. If a check's job is
+  renamed, update the ruleset too (and import it again), or pull requests wait for it for ever.
 - The tools pinned by checksum or digest (Trivy, gitleaks, the emulator jar, ZAP) are checked
   weekly by `.github/workflows/pins.yml`, which keeps an issue open while any is behind a
   release at least 7 days old (as Dependabot's cooldown). Check Trivy's signature with cosign.

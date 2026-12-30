@@ -108,7 +108,6 @@ Messages you might see:
 | `README.ru.md` | Usage in Russian, which the app's **How to use** opens for Russian users |
 | `static/privacy.html` | The privacy policy, served by the app at `/privacy` |
 | `static/asr/` | On-device dictation: `dictate.js` (imported by the page), its worker running TinyASR, the audio worklet, TinyASR's WebAssembly (pinned, built upstream) and the licenses; served at `/asr` with headers of their own (`app.yaml`) |
-| `static/mic-test.html` | A check of what on-device dictation needs (microphone, WebAssembly), served by the app at `/mic-test`; the mini app opens it with `?startapp=mictest` |
 | `main.py`, `api.py` | Entrypoint and HTTP API |
 | `bills.py` | Reading receipts' QR code links |
 | `auth.py` | Validation of Telegram's signed init data |
@@ -254,14 +253,18 @@ for short-lived Google credentials (`terraform/deploy.tf`).
 
 `.github/workflows/deploy.yml` runs on pushes to `master` (except those that change only
 the paths in its `paths-ignore`: docs, Terraform, branding and the other workflows) or
-manually (on another branch, as a preview: see below); on every pull request, Dependabot's among them, it only tests and scans.
+manually (on another branch, as a preview: see below); on every pull request, Dependabot's
+among them, it only tests and scans (`test`, `scan` and `zap`, below).
 The `master` ruleset (`.github/rulesets/master.json`; import it under **Settings > Rules >
 Rulesets > New ruleset > Import a ruleset**) lets a pull request merge only by squashing,
 once those checks and CodeQL pass, and requires signed commits. Repository admins bypass
 it, so a signed push to `master` still deploys directly.
-It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history and, at the
-same time, deploys a version without traffic and checks that it starts. ZAP then scans
-that version, in a job without Google Cloud credentials; any finding not accepted in
+It runs Ruff, the tests, a Trivy scan and a gitleaks scan of the git history; on pull
+requests and previews also `zap`, a ZAP baseline scan of the app run on the runner
+(`tests/serve.py`: the in-memory store, and `app.yaml`'s headers on the page and dictation's
+files), which needs no deploy. On `master` it skips that and, alongside the rest, deploys a
+version without traffic and checks that it starts. ZAP then scans
+that version (and dictation's worker, which its crawl can't find), in a job without Google Cloud credentials; any finding not accepted in
 `.zap/rules.tsv`, or a failed test or scan, stops the release. Otherwise the run moves
 traffic to it, deploys `cron.yaml`, **deletes every other version without traffic**, and
 creates the GitHub release for a new `VERSION`. A version that wasn't promoted is deleted too.

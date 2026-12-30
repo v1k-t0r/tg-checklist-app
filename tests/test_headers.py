@@ -71,20 +71,6 @@ def test_version(client):
         assert r.headers[name] == value
 
 
-def test_mic_test_page(client):
-    r = client.get("/mic-test")
-    assert r.status_code == 200 and "Microphone test" in r.text
-    csp = r.headers["Content-Security-Policy"]
-    for tag, directive in (("script", "script-src"), ("style", "style-src")):
-        body = re.search(rf"<{tag}>(.*?)</{tag}>", r.text, re.S).group(1)
-        digest = base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
-        assert f"{directive} 'sha256-{digest}'" in csp
-    assert "connect-src" not in csp  # it sends nothing anywhere
-    assert "microphone=(self)" in r.headers["Permissions-Policy"]
-    assert r.headers["Cross-Origin-Embedder-Policy"] == page_headers(".")["Cross-Origin-Embedder-Policy"]
-    assert not re.search(r"\son[a-z]+=|\sstyle=", r.text)  # no inline handlers or style attributes
-
-
 def test_asr_files(client):
     """Dictation's files (served by app.yaml's /asr handler in production) with its headers:
     WebAssembly and the model bucket allowed, and the page's isolation for its worker."""

@@ -48,7 +48,6 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
     privacy_page, privacy_csp = load_privacy(app.root_path)
-    mic_test_page, mic_test_headers = load_mic_test(app.root_path)
     version = load_version(app.root_path)
 
     @app.before_request
@@ -364,11 +363,6 @@ def create_app(store, bot_token, max_age=86400, limiter=None, bot=None):
                               "Content-Security-Policy": privacy_csp,
                               "Cache-Control": "public, max-age=3600"}
 
-    @app.get("/mic-test")
-    def mic_test():
-        """What on-device dictation would need, checked in Telegram (?startapp=mictest)."""
-        return mic_test_page, mic_test_headers
-
     if not os.environ.get("GAE_ENV"):
         # In production app.yaml's static handler serves this. Same headers, so
         # that a page change the CSP blocks shows up locally too.
@@ -414,24 +408,6 @@ def load_privacy(root):
     with open(os.path.join(root, "static", "privacy.html"), encoding="utf-8") as f:
         page = f.read()
     return page, f"default-src 'none'; style-src {inline_hash(page, 'style')}; frame-ancestors 'none'"
-
-
-def load_mic_test(root):
-    """The microphone test page, and its headers: the main page's isolation and
-    microphone policy, and a CSP for its own inline script and style, Telegram's
-    script, and WebAssembly (which it checks it may compile)."""
-    with open(os.path.join(root, "static", "mic-test.html"), encoding="utf-8") as f:
-        page = f.read()
-    csp = (f"default-src 'none'; script-src {inline_hash(page, 'script')} https://telegram.org "
-           f"'wasm-unsafe-eval'; style-src {inline_hash(page, 'style')}; base-uri 'none'; "
-           "form-action 'none'; frame-ancestors https://web.telegram.org")
-    return page, {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy": csp,
-        "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
-        "Cross-Origin-Opener-Policy": "same-origin",
-        "Cross-Origin-Embedder-Policy": "credentialless",
-    }
 
 
 def page_headers(root, url="/"):
