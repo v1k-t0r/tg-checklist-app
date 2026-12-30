@@ -1,11 +1,12 @@
 // Dictating a section: the dialog, imported by the page when it first opens, so the page doesn't
-// carry it. TinyASR (dictate.js) types into its box, which also takes typing; line 1 names the
-// section, each line after it is an item. Nothing is saved until Add section.
+// carry it. The section shows as it will in the list, its name and then its items, each row a
+// field: TinyASR (dictate.js) fills them, and they take typing. Nothing is saved until Add section.
 import { cached, listen } from './dictate.js';
 
 const STRINGS = {
   en: {
-    dictateHint: 'The first line names the section; each line after it is an item. Pause between items.',
+    dictateHint: 'Say the section’s name, then its items. Pause between items.',
+    typeHint: 'Name the section, then add its items.',
     dictateText: 'Section and its items',
     speechLang: 'Language you speak',
     speak: '🎤 Speak',
@@ -16,10 +17,11 @@ const STRINGS = {
     downloading: (got, total) => `Downloading the speech model: ${got} of ${total} MB`,
     loadingModel: 'Loading the speech model…',
     listening: 'Listening…',
-    dictateName: 'Name the section on the first line.',
+    dictateName: 'Name the section first.',
   },
   ru: {
-    dictateHint: 'Первая строка — название раздела, каждая следующая — пункт. Делайте паузу между пунктами.',
+    dictateHint: 'Назовите раздел, затем его пункты. Делайте паузу между пунктами.',
+    typeHint: 'Назовите раздел и добавьте его пункты.',
     dictateText: 'Раздел и его пункты',
     speechLang: 'Язык речи',
     speak: '🎤 Говорить',
@@ -30,11 +32,11 @@ const STRINGS = {
     downloading: (got, total) => `Скачивается модель речи: ${got} из ${total} МБ`,
     loadingModel: 'Загружается модель речи…',
     listening: 'Слушаю…',
-    dictateName: 'Назовите раздел в первой строке.',
+    dictateName: 'Сначала назовите раздел.',
   },
 };
 
-// The page's styles (#dictate-…) lay it out.
+// The page's styles (#dictate-…, and its list's for the rows) lay it out.
 const HTML = `<form id="dictate-form" role="dialog" aria-modal="true" aria-labelledby="dictate-title">
   <div class="head">
     <h2 id="dictate-title"></h2>
@@ -45,7 +47,7 @@ const HTML = `<form id="dictate-form" role="dialog" aria-modal="true" aria-label
     </div>
   </div>
   <p id="dictate-hint"></p>
-  <textarea id="dictate-text" autocomplete="off"></textarea>
+  <ul id="dictate-rows"></ul>
   <div class="live">
     <p id="dictate-live" aria-live="polite"></p>
     <button id="dictate-mic" type="button"></button>
@@ -62,14 +64,15 @@ const ASR_LANGS = ['en', 'ru', 'uk'];
 let page = null;     // what open() was given
 let T = null;        // the page's words and these
 let asrLang = null;  // one language per recording
-let stopMic = null;  // while listening: stops, resolving once the last words are in the box
+let stopMic = null;  // while listening: stops, resolving once the last words are in the rows
 
 // page: { T (the page's words), lang (the page's), tgLang (Telegram's), models (ASR_MODELS),
 // toast(message), add(name, items) }.
 export async function open(p) {
   page = p;
   if (!$('dictate-dialog')) build();
-  $('dictate-text').value = '';
+  $('dictate-rows').replaceChildren(row(true), row());
+  $('dictate-hint').textContent = canDictate ? T.dictateHint : T.typeHint;
   $('dictate-mic').hidden = $('dictate-lang').hidden = !canDictate;
   showLang();
   $('dictate-dialog').hidden = false;
@@ -77,7 +80,7 @@ export async function open(p) {
   if (canDictate && await cached(page.models).catch(() => false)) startListening();
   else {
     if (canDictate) showLive(T.firstDictation);
-    $('dictate-text').focus();
+    field(name()).focus();
   }
 }
 
@@ -89,9 +92,8 @@ function build() {
   dialog.innerHTML = HTML;
   document.body.append(dialog);
   $('dictate-title').textContent = T.dictateSection;
-  $('dictate-hint').textContent = T.dictateHint;
   $('dictate-lang').setAttribute('aria-label', T.speechLang);
-  $('dictate-text').setAttribute('aria-label', T.dictateText);
+  $('dictate-rows').setAttribute('aria-label', T.dictateText);
   $('dictate-cancel').textContent = T.cancel;
   $('dictate-add').textContent = T.addSection;
   // The switch's last choice, else Telegram's language, else English.
@@ -128,15 +130,75 @@ async function setLang(lang) {
 
 const showLive = text => { $('dictate-live').textContent = text; };
 
-// A line per piece of punctuation (not a dot inside a number), each with a capital: TinyASR
-// gives one only after a sentence's end.
+// The rows: the section's name, its items, and last an empty item row that takes the next one.
+const name = () => $('dictate-rows').firstElementChild;
+const field = li => li.querySelector('input');
+const clean = text => text.trim().replace(/\s+/g, ' ');
+
+function row(header = false, text = '') {
+  const li = document.createElement('li');
+  const input = document.createElement('input');
+  input.value = text;
+  input.maxLength = header ? 100 : 500;
+  input.autocomplete = 'off';
+  input.enterKeyHint = 'next';
+  input.placeholder = header ? T.sectionName : T.addItem;
+  input.setAttribute('aria-label', header ? T.sectionName : T.newItem);
+  // Typing in the empty last row makes it an item, with a new empty row after it.
+  input.oninput = () => { if (!header && !li.nextElementSibling && input.value) li.after(row()); };
+  input.onkeydown = e => {
+    // Enter goes to the next row; Backspace in an empty item takes it out.
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (li.nextElementSibling) field(li.nextElementSibling).focus();
+    } else if (e.key === 'Backspace' && !header && !input.value && li.nextElementSibling) {
+      e.preventDefault();
+      const before = field(li.previousElementSibling);
+      li.remove();
+      before.focus();
+    }
+  };
+  // Pasted lines become rows, from this one on, the first going into this one.
+  input.onpaste = e => {
+    const lines = e.clipboardData.getData('text').split(/\r?\n/).map(clean).filter(Boolean);
+    if (lines.length < 2) return;
+    e.preventDefault();
+    input.value = clean(input.value + ' ' + lines.shift());
+    let at = li;
+    for (const line of lines) {
+      const next = row(false, line);
+      at.after(next);
+      at = next;
+    }
+    const rows = $('dictate-rows');
+    if (field(rows.lastElementChild).value) rows.append(row());
+    field(rows.lastElementChild).focus();
+  };
+  li.append(input);
+  if (header) li.className = 'section';
+  else {
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '×';
+    del.setAttribute('aria-label', T.deleteItem(text));
+    del.onclick = () => { if (li.nextElementSibling) li.remove(); else input.value = ''; };
+    input.addEventListener('input', () => del.setAttribute('aria-label', T.deleteItem(input.value)));
+    li.append(del);
+  }
+  return li;
+}
+
+// A row per piece of punctuation (not a dot inside a number), each with a capital: TinyASR
+// gives one only after a sentence's end. The first names the section, if it has no name yet.
 function addDictated(phrase) {
-  const box = $('dictate-text');
-  const lines = phrase.split(/[,;.!?…]+(?=\s|$)/).map(l => l.trim()).filter(Boolean)
+  const lines = phrase.split(/[,;.!?…]+(?=\s|$)/).map(clean).filter(Boolean)
     .map(l => l[0].toLocaleUpperCase(asrLang) + l.slice(1));
-  if (!lines.length) return;
-  box.value = (box.value.replace(/\s+$/, '') + '\n' + lines.join('\n')).replace(/^\n/, '') + '\n';
-  box.scrollTop = box.scrollHeight;
+  const rows = $('dictate-rows');
+  for (const line of lines) {
+    if (!clean(field(name()).value)) field(name()).value = line;
+    else rows.lastElementChild.before(row(false, line));
+  }
+  rows.scrollTop = rows.scrollHeight;
 }
 
 async function startListening() {
@@ -177,9 +239,11 @@ function showListening() {
 
 async function addSection() {
   await stopListening();
-  const lines = $('dictate-text').value.split('\n').map(l => l.trim().replace(/\s+/g, ' ').slice(0, 500)).filter(Boolean);
-  if (!lines.length) return page.toast(T.dictateName);
-  const [name, ...rest] = lines;
+  const [text, ...items] = [...$('dictate-rows').children].map(li => clean(field(li).value));
+  if (!text) {
+    field(name()).focus();
+    return page.toast(T.dictateName);
+  }
   close();
-  page.add(name, rest.slice(0, 199));
+  page.add(text, items.filter(Boolean).slice(0, 199));
 }

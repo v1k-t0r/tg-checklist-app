@@ -3,6 +3,14 @@
 What changed in each version, for the people who use the app. Each section becomes the
 notes of that version's GitHub release.
 
+## 1.11.2
+
+- The dictation window shows the section as it will look in the list: its name in a header
+  row, then a row for each item. Fix any row in place; Enter goes to the next one, and × or
+  Backspace in an empty one takes it out. Pasted lines become a row each.
+- Behind the scenes: the app downloads less each time it opens, as the dictation window loads
+  only when it's first used.
+
 ## 1.11.1
 
 - The microphone button that dictates a section is now with the other ways to start one,

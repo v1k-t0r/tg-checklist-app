@@ -118,9 +118,13 @@
   #bill-form input { flex: none; }
   #bill-form .buttons, #dictate-form .buttons { display: flex; justify-content: flex-end; gap: 8px; }
   #bill-cancel, #dictate-cancel { padding: 9px 12px; color: var(--accent); }
-  /* Dictating a section: line 1 its name, each line after it an item */
-  #dictate-text { min-height: 9em; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
-                  background: var(--card); font: inherit; color: inherit; resize: vertical; }
+  /* Dictating a section: rows like the list's, its name and then its items, each a field */
+  #dictate-rows { max-height: 40vh; overflow-y: auto; border: 1px solid var(--line); }
+  #dictate-rows input { flex: 1; width: auto; height: auto; padding: 12px 0 12px 14px; border: 0; background: none; outline: none; }
+  #dictate-rows li:focus-within { background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+  #dictate-rows li:last-child button { visibility: hidden; }
+  #dictate-rows .section input { padding: 10px 14px; color: var(--hint); font-size: 13px; font-weight: 600;
+                                 letter-spacing: .03em; text-transform: uppercase; }
   #dictate-form .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #dictate-lang { display: flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   #dictate-lang button { padding: 4px 9px; color: var(--hint); font-size: 13px; font-weight: 600; }

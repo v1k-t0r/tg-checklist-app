@@ -424,10 +424,15 @@ def test_dictated_section_is_one_request(app, store):
     assert page.locator("#dictate-mic").text_content() == "■ Stop"
     if os.environ.get("SCREENSHOT"):
         page.screenshot(path=os.environ["SCREENSHOT"])
-    # Add section stops listening first, so the last phrases go in too; a dot in a number doesn't cut it.
+    # Stopping puts the last phrases in: the first names the section, as it has no name yet, and
+    # each piece after it is an item, with a capital; a dot in a number doesn't cut it.
+    page.click("#dictate-mic")
+    until(lambda: len(dictated(page)) == 5)
+    assert dictated(page) == ["Market", "Bread", "Cheese", "1.5 kg olives", ""]
+    if os.environ.get("SCREENSHOT_ROWS"):
+        page.screenshot(path=os.environ["SCREENSHOT_ROWS"])
     page.get_by_role("button", name="Add section").last.click()
     page.locator("#dictate-dialog").wait_for(state="hidden")
-    # Each line starts with a capital, whatever the recognizer gave it.
     assert rows(page) == ["milk", "Bread", "Cheese", "1.5 kg olives"]  # before the server answers
     until(lambda: len(store.items) == 5)
     page.wait_for_timeout(200)
@@ -474,8 +479,14 @@ def test_new_list_can_start_with_a_section(app, store):
     assert page.locator("#delete").is_visible()
 
 
+def dictated(page):
+    """The dictation dialog's rows: the section's name, then its items."""
+    return page.locator("#dictate-rows input").evaluate_all("els => els.map(e => e.value)")
+
+
 def test_dictation_falls_back_to_typing(app, store):
-    """Without what on-device dictation needs (here, audio worklets), the box takes typing."""
+    """Without what on-device dictation needs (here, audio worklets), the rows take typing: Enter
+    goes to the next, typing in the last adds one after it, Backspace in an empty one takes it out."""
     add(store, LIST, "milk")
     a = app()
     a.page.add_init_script("delete window.AudioWorkletNode;")
@@ -483,10 +494,31 @@ def test_dictation_falls_back_to_typing(app, store):
     page.locator("#list li .text", has_text="milk").wait_for()
     page.get_by_role("button", name="Dictate a section").click()
     assert page.locator("#dictate-mic").is_hidden()
-    page.fill("#dictate-text", " Home \n\n soap \n")
+    page.locator("#dictate-rows .section input:focus").wait_for()  # the name's row, once the dialog loads
+    page.keyboard.type(" Home ")
+    page.keyboard.press("Enter")
+    page.keyboard.type("soap")
+    page.keyboard.press("Enter")
+    page.keyboard.type("x")
+    assert dictated(page) == [" Home ", "soap", "x", ""]
+    page.keyboard.press("Backspace")
+    page.keyboard.press("Backspace")
+    assert dictated(page) == [" Home ", "soap", ""]
+    # Pasted lines become rows, from the focused one on: here the empty last.
+    page.keyboard.press("Enter")
+    page.evaluate("""() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'tea\\n\\n  rice  \\n');
+        document.activeElement.dispatchEvent(
+            new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }""")
+    assert dictated(page) == [" Home ", "soap", "tea", "rice", ""]
+    if os.environ.get("SCREENSHOT"):
+        page.screenshot(path=os.environ["SCREENSHOT"])
     page.get_by_role("button", name="Add section").last.click()
-    until(lambda: len(store.items) == 3)
-    assert [i["text"] for i in store.list_items(LIST, store.orders[LIST])] == ["milk", "Home", "soap"]
+    until(lambda: len(store.items) == 5)
+    texts = [i["text"] for i in store.list_items(LIST, store.orders[LIST])]
+    assert texts == ["milk", "Home", "soap", "tea", "rice"]
 
 
 @pytest.mark.skipif(not os.environ.get("TINYASR_MODELS"), reason="needs TINYASR_MODELS and TINYASR_SPEECH")
@@ -508,11 +540,11 @@ def test_dictation_with_the_real_model(server, store):
             page.locator("#empty").wait_for()
             page.get_by_role("button", name="Dictate a section").click()
             page.click("#dictate-mic")
-            until(lambda: "bread" in page.input_value("#dictate-text").lower()
+            until(lambda: "bread" in " ".join(dictated(page)).lower()
                   or "bread" in (page.text_content("#dictate-live") or "").lower(), timeout=90)
             page.click("#dictate-mic")  # stop: the last phrase goes in
-            until(lambda: "bread" in page.input_value("#dictate-text").lower(), timeout=10)
-            print(repr(page.input_value("#dictate-text")))
+            until(lambda: "bread" in " ".join(dictated(page)).lower(), timeout=10)
+            print(dictated(page))
             a.close()
         finally:
             b.close()

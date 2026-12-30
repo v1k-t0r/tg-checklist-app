@@ -32,7 +32,7 @@ handlers:
     # worklet (static/asr); its worker's own policy is below, repeated here (WebAssembly and the
     # model bucket) for browsers that apply the page's policy to its workers.
     http_headers:
-      Content-Security-Policy: "default-src 'none'; script-src 'sha256-T64d4DXmzpP1ferpR2mvxqe8+Z3V7FZy9AfsQvCIkd8=' 'self' 'wasm-unsafe-eval' https://telegram.org; style-src 'sha256-fUfCQZsGzECsoTe/sKH8K7cBwfKKt7I9qQQQuTepVwY='; worker-src 'self'; connect-src 'self' https://storage.googleapis.com/tg-checklist-app-asr-models/; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
+      Content-Security-Policy: "default-src 'none'; script-src 'sha256-T64d4DXmzpP1ferpR2mvxqe8+Z3V7FZy9AfsQvCIkd8=' 'self' 'wasm-unsafe-eval' https://telegram.org; style-src 'sha256-bcZ9089SxfUpBz/FsXmow19WARJxfnz7HY2uAwD3Dag='; worker-src 'self'; connect-src 'self' https://storage.googleapis.com/tg-checklist-app-asr-models/; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org"
       Strict-Transport-Security: max-age=31536000
       X-Content-Type-Options: nosniff
       Referrer-Policy: no-referrer
