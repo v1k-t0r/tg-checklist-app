@@ -1042,10 +1042,12 @@
 
   const showLive = text => { $('dictate-live').textContent = text; };
 
-  // A line per piece of punctuation (not a dot inside a number).
+  // A line per piece of punctuation (not a dot inside a number), each with a capital: TinyASR
+  // gives one only after a sentence's end.
   function addDictated(phrase) {
     const box = $('dictate-text');
-    const lines = phrase.split(/[,;.!?…]+(?=\s|$)/).map(l => l.trim()).filter(Boolean);
+    const lines = phrase.split(/[,;.!?…]+(?=\s|$)/).map(l => l.trim()).filter(Boolean)
+      .map(l => l[0].toLocaleUpperCase(asrLang) + l.slice(1));
     if (!lines.length) return;
     box.value = (box.value.replace(/\s+$/, '') + '\n' + lines.join('\n')).replace(/^\n/, '') + '\n';
     box.scrollTop = box.scrollHeight;

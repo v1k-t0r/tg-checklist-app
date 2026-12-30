@@ -35,8 +35,8 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
 - **Dictate a section:** tap 🎤 next to **Add**, then **Speak**, and say the section's name,
-  then its items, pausing after each: each sentence or comma starts a new line, the first
-  line being the section's name. Fix anything in the box, then tap **Add section**: the
+  then its items, pausing after each: each sentence or comma starts a new line, with a
+  capital, the first line being the section's name. Fix anything in the box, then tap **Add section**: the
   section and its items go in at the end of the list, all at once. The speech is recognized on
   your phone, by [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's own recognizer:
   nothing you say leaves it. The first **Speak** downloads its 35 MB model, which stays on the

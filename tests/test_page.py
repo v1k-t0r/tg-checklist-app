@@ -427,12 +427,13 @@ def test_dictated_section_is_one_request(app, store):
     # Add section stops listening first, so the last phrases go in too; a dot in a number doesn't cut it.
     page.get_by_role("button", name="Add section").last.click()
     page.locator("#dictate-dialog").wait_for(state="hidden")
-    assert rows(page) == ["milk", "Bread", "cheese", "1.5 kg olives"]  # before the server answers
+    # Each line starts with a capital, whatever the recognizer gave it.
+    assert rows(page) == ["milk", "Bread", "Cheese", "1.5 kg olives"]  # before the server answers
     until(lambda: len(store.items) == 5)
     page.wait_for_timeout(200)
     assert writes(a) == [("POST", f"/lists/{LIST}/sections")]
     order = [(i["text"], i.get("header", False)) for i in store.list_items(LIST, store.orders[LIST])]
-    assert order == [("milk", False), ("Market", True), ("Bread", False), ("cheese", False),
+    assert order == [("milk", False), ("Market", True), ("Bread", False), ("Cheese", False),
                      ("1.5 kg olives", False)]
 
 
