@@ -381,8 +381,8 @@ def test_section_adds_its_first_item(app, store):
 
 
 # Dictation's worker (static/asr/worker.js), faked: the page, static/asr/dictate.js and the
-# audio worklet are real, on Chromium's fake microphone. It reports a download, says what it
-# hears once audio comes, and gives its final phrases when stopped.
+# audio worklet are real, on Chromium's fake microphone. It reports a download, the language of
+# each recording, what it hears once audio comes, and its final phrases when stopped.
 FAKE_ASR_WORKER = """
 let audio = 0;
 const words = (...ws) => ws.map(text => ({ text }));
@@ -390,6 +390,8 @@ onmessage = ({ data: m }) => {
   if (m.type === 'init') {
     postMessage({ type: 'progress', got: 17e6, total: 35e6 });
     postMessage({ type: 'ready' });
+  } else if (m.type === 'start') {
+    postMessage({ type: 'events', ev: [{ type: 'partial', open: words('lang:' + m.lang), tail: [] }] });
   } else if (m.type === 'audio' && ++audio === 3) {
     postMessage({ type: 'events', ev: [{ type: 'partial', open: words('Market.'), tail: words('Bread') }] });
   } else if (m.type === 'stop') {
@@ -432,6 +434,29 @@ def test_dictated_section_is_one_request(app, store):
     order = [(i["text"], i.get("header", False)) for i in store.list_items(LIST, store.orders[LIST])]
     assert order == [("milk", False), ("Market", True), ("Bread", False), ("cheese", False),
                      ("1.5 kg olives", False)]
+
+
+def test_dictation_language_switch(app, store):
+    """The language spoken: Telegram's at first, then the switch's, kept on the device; a switch
+    while listening goes on listening in the new language."""
+    add(store, LIST, "milk")
+    a = fake_asr(app(lang="en"))
+    page = a.open().page
+    page.locator("#list li .text", has_text="milk").wait_for()
+    page.get_by_role("button", name="Dictate a section").click()
+    assert page.get_by_role("radio", name="English").get_attribute("aria-checked") == "true"
+    page.click("#dictate-mic")
+    page.locator("#dictate-live", has_text="Market. Bread").wait_for()  # after lang:en
+    page.get_by_role("radio", name="Русский").click()
+    page.locator("#dictate-live", has_text="lang:ru").wait_for()
+    assert page.get_by_role("radio", name="Русский").get_attribute("aria-checked") == "true"
+    assert page.locator("#dictate-mic").text_content() == "■ Stop"
+    if os.environ.get("SCREENSHOT"):
+        page.screenshot(path=os.environ["SCREENSHOT"])
+    page.get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="Dictate a section").click()
+    assert page.get_by_role("radio", name="Русский").get_attribute("aria-checked") == "true"
+    page.get_by_role("button", name="Cancel").click()
 
 
 def test_dictation_falls_back_to_typing(app, store):
@@ -593,7 +618,7 @@ def test_page_weight():
     the budget only for a change worth the extra bytes."""
     with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), "rb") as f:
         size = len(gzip.compress(f.read()))
-    assert size < 25_000, f"index.html is {size} bytes gzipped"
+    assert size < 26_000, f"index.html is {size} bytes gzipped"
 
 
 @pytest.mark.parametrize("lang, url", [

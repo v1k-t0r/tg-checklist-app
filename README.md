@@ -41,8 +41,10 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   your phone, by [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's own recognizer:
   nothing you say leaves it. The first **Speak** downloads its 35 MB model, which stays on the
   device; after that, dictation starts as the box opens, though loading the model takes a few
-  seconds on each visit. It hears English, Russian or Ukrainian, as your Telegram's language
-  says (English for any other). Where it can't run (no microphone access, or an old phone or
+  seconds on each visit. It hears one language at a time: English, Russian or Ukrainian, as
+  chosen with **EN**, **RU** or **UA** at the top of the box (switching while you speak keeps
+  what's in the box and goes on in the new one). It starts with your Telegram's language
+  (English for any other), then keeps your last choice on the device. Where it can't run (no microphone access, or an old phone or
   browser), type the lines, paste them, or use the keyboard's microphone.
 - **Bills:** on a phone, tap a section's QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> and scan the QR code on a fiscal
   receipt (Montenegro's, `mapr.tax.gov.me`). Or tap the QR code button <img src="branding/icons/qr.svg" height="16" alt="QR code"> next to **Add section**
