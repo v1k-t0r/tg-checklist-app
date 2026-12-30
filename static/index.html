@@ -117,7 +117,6 @@
   #bill-form p, #dictate-form p { margin: 0; color: var(--hint); font-variant-numeric: tabular-nums; }
   #bill-form input { flex: none; }
   #bill-form .buttons, #dictate-form .buttons { display: flex; justify-content: flex-end; gap: 8px; }
-  #dictate-section { padding: 0 4px; font-size: 20px; }
   #bill-cancel, #dictate-cancel { padding: 9px 12px; color: var(--accent); }
   /* Dictating a section: line 1 its name, each line after it an item */
   #dictate-text { min-height: 9em; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px;
@@ -137,11 +136,14 @@
   #spent strong { color: var(--text); font-variant-numeric: tabular-nums; }
   #empty, #status { text-align: center; color: var(--hint); margin: 16px 0; }
   #empty p { margin: 0; }
-  #actions { display: flex; justify-content: space-between; margin-top: 8px; }
+  /* The ways to start a section, then the list's own actions: on the right, or under them where
+     they don't fit beside them */
+  #actions { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; margin-top: 8px; }
+  #list-actions { display: flex; gap: 12px; margin-left: auto; }
   #actions button { padding: 10px 4px; color: var(--danger); }
-  #actions #add-section, #actions #duplicate, #actions #scan-section { color: var(--accent); }
+  #actions #add-section, #actions #duplicate, #actions #scan-section, #actions #dictate-section { color: var(--accent); }
   #actions .add { display: flex; align-items: center; gap: 2px; }
-  #actions #scan-section { display: flex; padding: 10px 6px; }
+  #actions #scan-section, #actions #dictate-section { display: flex; padding: 10px 6px; }
   #actions button:disabled { opacity: .5; }
   #gone { text-align: center; margin: 32px 0; }
   #gone p { color: var(--hint); }
@@ -179,7 +181,6 @@
   </header>
   <form id="form">
     <input id="text" maxlength="500" placeholder="Add an item" aria-label="New item" data-t-placeholder="addItem" data-t-label="newItem" autocomplete="off" enterkeyhint="done">
-    <button id="dictate-section" type="button" aria-label="Dictate a section" data-t-label="dictateSection">🎤</button>
     <button class="primary" data-t="add">Add</button>
   </form>
   <p id="status" role="status" hidden></p>
@@ -195,9 +196,12 @@
     <span class="add">
       <button id="add-section" type="button" data-t="newSection">Add section</button>
       <button id="scan-section" type="button" aria-label="Add a section from a bill" data-t-label="sectionFromBill" hidden></button>
+      <button id="dictate-section" type="button" aria-label="Dictate a section" data-t-label="dictateSection"></button>
     </span>
-    <button id="duplicate" type="button" data-t="duplicate">Duplicate list</button>
-    <button id="delete" type="button" data-t="deleteList">Delete list</button>
+    <span id="list-actions">
+      <button id="duplicate" type="button" data-t="duplicate">Duplicate list</button>
+      <button id="delete" type="button" data-t="deleteList">Delete list</button>
+    </span>
   </div>
   <section id="gone" hidden>
     <p id="gone-text">This list was deleted.</p>
@@ -279,6 +283,9 @@
   let entering = null;       // id of the section an amount is being typed for; polls wait for it
   let adding = null;         // id of the section an item is being typed for, at its top; polls wait for it
   // A QR code: three finder squares and a few modules.
+  // A microphone, drawn like the QR code.
+  const MIC_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    'stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="6" height="10" rx="3"/><path d="M4 9.5a6 6 0 0 0 12 0M10 15.5v2.5"/></svg>';
   const QR_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">' +
     '<path fill="none" stroke="currentColor" stroke-width="1.6" d="M2.8 2.8h5v5h-5zM12.2 2.8h5v5h-5zM2.8 12.2h5v5h-5z"/>' +
     '<path d="M4.5 4.5h1.6v1.6H4.5zM13.9 4.5h1.6v1.6h-1.6zM4.5 13.9h1.6v1.6H4.5zM11.5 11.5h2.2v2.2h-2.2zM15.8 11.5h2.2v2.2h-2.2z' +
@@ -608,7 +615,8 @@
     $('gone').hidden = !deleted;
     $('gone-text').textContent = deletedBy ? T.deletedBy(deletedBy) : T.deleted;
     // Only lists that exist on the server can be deleted.
-    $('actions').hidden = deleted || !(version > 0 || items.length);
+    $('actions').hidden = deleted;
+    $('list-actions').hidden = !(version > 0 || items.length);
     fresh.clear();
   }
 
@@ -1807,6 +1815,7 @@
     $('scan-section').innerHTML = QR_ICON;
     $('scan-section').hidden = !canScan;
     $('scan-section').onclick = () => scanBill(null);
+    $('dictate-section').innerHTML = MIC_ICON;
     $('dictate-section').onclick = openDictation;
     $('dictate-form').onsubmit = e => { e.preventDefault(); addDictatedSection(); };
     $('dictate-mic').onclick = () => stopMic ? stopListening() : startListening();

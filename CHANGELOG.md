@@ -3,6 +3,13 @@
 What changed in each version, for the people who use the app. Each section becomes the
 notes of that version's GitHub release.
 
+## 1.11.1
+
+- The microphone button that dictates a section is now with the other ways to start one,
+  next to **Add section** and the QR code button, instead of next to **Add**.
+- A new list shows those buttons too, so it can start with a section. **Duplicate list** and
+  **Delete list** appear once the list has an item or a name.
+
 ## 1.11.0
 
 - **Dictate a whole section:** tap 🎤 next to **Add**, then **Speak**, and say the section's

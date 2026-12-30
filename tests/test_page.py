@@ -460,6 +460,20 @@ def test_dictation_language_switch(app, store):
     page.get_by_role("button", name="Cancel").click()
 
 
+def test_new_list_can_start_with_a_section(app, store):
+    """The ways to start a section show in a list not yet made; duplicating and deleting it wait
+    until it exists."""
+    page = app(start_param=OTHER_LIST).open().page
+    page.locator("#empty").wait_for()
+    for name in ("Add section", "Dictate a section"):
+        assert page.get_by_role("button", name=name).is_visible(), name
+    assert page.locator("#list-actions").is_hidden()
+    page.fill("#text", "milk")
+    page.press("#text", "Enter")
+    page.locator("#duplicate").wait_for()
+    assert page.locator("#delete").is_visible()
+
+
 def test_dictation_falls_back_to_typing(app, store):
     """Without what on-device dictation needs (here, audio worklets), the box takes typing."""
     add(store, LIST, "milk")
