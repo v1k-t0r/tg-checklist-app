@@ -381,6 +381,39 @@ def test_section_adds_its_first_item(app, store):
     assert page.locator("#list .item-entry").count() == 0
 
 
+def test_section_menu_hides_checked_items_and_deletes(app, store):
+    """A section's ⋮ menu: hiding its checked items is a view setting (no request, kept on
+    reload), and deleting it asks first, as it has items."""
+    add(store, LIST, "Food", header=True)
+    add(store, LIST, "milk", done=True)
+    add(store, LIST, "bread")
+    add(store, LIST, "Home", header=True)
+    add(store, LIST, "soap", done=True)
+    a = app().open()
+    page = a.page
+    page.locator("#list li .text", has_text="soap").wait_for()
+    page.get_by_role("button", name="More for section Food").click()
+    page.get_by_role("menuitem", name="Hide checked items").click()
+    assert rows(page) == ["bread", "soap"]
+    assert page.locator("#list li.section", has_text="Food").locator(".count").text_content() == "1 hidden"
+    assert page.locator("#section-menu").is_hidden()
+    page.reload()
+    page.locator("#list li .text", has_text="soap").wait_for()
+    assert rows(page) == ["bread", "soap"]
+    page.get_by_role("button", name="More for section Food").click()
+    page.keyboard.press("Escape")
+    assert page.locator("#section-menu").is_hidden()
+    page.get_by_role("button", name="More for section Food").click()
+    page.get_by_role("menuitem", name="Show checked items").click()
+    assert rows(page) == ["milk", "bread", "soap"]
+    page.get_by_role("button", name="More for section Home").click()
+    page.get_by_role("menuitem", name="Delete section").click()
+    assert page.evaluate("window.__tg.confirms") == ["Delete section “Home” and its 1 item?"]
+    assert rows(page) == ["milk", "bread"]
+    until(lambda: len(store.list_items(LIST)) == 3)
+    assert writes(a) == [("POST", f"/lists/{LIST}/items/delete")]
+
+
 # Dictation's worker (static/asr/worker.js), faked: the page, static/asr/dictate.js and the
 # audio worklet are real, on Chromium's fake microphone. It reports a download, the language of
 # each recording, what it hears once audio comes, and its final phrases when stopped.
@@ -648,7 +681,7 @@ def test_page_weight():
     the budget only for a change worth the extra bytes."""
     with open(os.path.join(os.path.dirname(__file__), "..", "static", "index.html"), "rb") as f:
         size = len(gzip.compress(f.read()))
-    assert size < 24_000, f"index.html is {size} bytes gzipped"
+    assert size < 25_000, f"index.html is {size} bytes gzipped"
 
 
 @pytest.mark.parametrize("lang, url", [

@@ -30,9 +30,10 @@ The app is in Russian if your Telegram is, and in English otherwise; so is the m
   row at the end of the list; the items below it, up to the next section, are in it. Drag it
   and its items come along. Tap its name (with <img src="branding/icons/chevron.svg" height="12" alt="⌄"> before it) to collapse or expand it (a long name is cut short to
   fit the buttons), **✎** next to it to rename it, **+** to add an item at the top of it (type
-  it and press Enter), or **×** to delete it with its items (a
-  section with items or bills asks first). Collapsed sections are remembered on each device,
-  not shared. An item moved or added into a collapsed section opens it. Sections count toward
+  it and press Enter), or **⋮** for its menu: **Hide checked items** (and **Show checked
+  items** to bring them back; the header says how many are hidden) and **Delete section**, which
+  deletes it with its items (a section with items or bills asks first). Collapsed sections and
+  hidden checked items are remembered on each device, not shared. An item moved or added into a collapsed section opens it. Sections count toward
   the 200-item limit.
 - **Dictate a section:** tap the microphone button <img src="branding/icons/mic.svg" height="16" alt="microphone"> next to **Add section**, then **Speak**, and say the section's name,
   then its items, pausing after each. The box shows the section as it will look in the list: the
