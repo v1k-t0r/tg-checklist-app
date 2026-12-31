@@ -58,11 +58,11 @@
   /* The section name collapses and expands it: the chevron points right while it's collapsed */
   /* The name takes what the buttons leave, cut short with an ellipsis; the pencil follows it */
   li .section-name { flex: 0 1 auto; min-width: 0; width: auto; display: flex; align-items: center; gap: 8px; padding: 10px 0;
-                     text-align: left; color: var(--hint); font-size: 13px; font-weight: 600; letter-spacing: .03em;
+                     text-align: left; color: var(--hint); font-size: 13px; font-weight: 600; letter-spacing: .03em; overflow: hidden;
                      text-transform: uppercase; overflow-wrap: anywhere; }
   li .section-name svg { flex: none; transition: transform .15s; }
   li .section-name[aria-expanded="false"] svg { transform: rotate(-90deg); }
-  li .section-name .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  li .section-name .name { min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   li .edit { width: 40px; font-size: 16px; }
   li .section-name + .edit { margin-right: auto; }
   li .section-name .count { flex: none; font-weight: normal; letter-spacing: 0; text-transform: none; }
@@ -85,6 +85,13 @@
   li .scan-another { padding: 8px 0; color: var(--accent); font-size: 15px; }
   li .add-amount { width: 40px; color: var(--accent); font-size: 14px; font-weight: 600; }
   li .add-item { width: 40px; color: var(--accent); font-size: 22px; }
+  li .more { width: 40px; display: flex; align-items: center; justify-content: center; }
+  /* A section's menu */
+  #section-menu { position: fixed; z-index: 2; min-width: 200px; padding: 4px 0; border-radius: 12px;
+                  background: var(--card); box-shadow: 0 4px 24px rgb(0 0 0 / .25); }
+  #section-menu button { display: block; width: 100%; padding: 12px 16px; text-align: left; }
+  #section-menu button:focus-visible { background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+  #delete-section { color: var(--danger); }
   li.item-entry { gap: 8px; padding: 4px 14px 4px 36px; }
   li.item-entry input { flex: 1; min-width: 0; width: auto; height: auto; padding: 6px 10px; border: 1px solid var(--line);
                         border-radius: 8px; background: var(--card); font-size: 15px; }
@@ -224,6 +231,10 @@
   </section>
 </main>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="section-menu" role="menu" hidden>
+  <button id="hide-done" type="button" role="menuitem"></button>
+  <button id="delete-section" type="button" role="menuitem" data-t="deleteSection">Delete section</button>
+</div>
 <div id="bill-dialog" hidden>
   <form id="bill-form" role="dialog" aria-modal="true" aria-labelledby="bill-title">
     <h2 id="bill-title" data-t="billTitle">New section from a bill</h2>
@@ -270,7 +281,9 @@
   let timer, polling = false, stopped = false;
   let drag = null;   // the item being dragged; polls wait until it's dropped
   let editing = null; // id of the section being named, or 'new'; polls wait for it too
-  let collapsed = new Set(); // ids of sections collapsed on this device (see loadCollapsed)
+  let collapsed = new Set(); // ids of sections collapsed on this device (see loadView)
+  let hideDone = new Set();  // ids of sections whose checked items are hidden on this device
+  let menuFor = null;        // id of the section whose menu is open
   let recents = [];          // the user's lists, newest first (see loadRecents)
   let recentsReady = false;  // loaded yet: until then, nothing is saved over them
   let billsOpen = null;      // id of the section whose bills are shown
@@ -335,7 +348,11 @@
       badLink: 'This checklist link is not valid.',
       move: text => `Move ${text} (use the up and down arrows)`,
       deleteItem: text => `Delete item ${text}`,
-      deleteSection: text => `Delete section ${text}`,
+      deleteSection: 'Delete section',
+      sectionMenu: text => `More for section ${text}`,
+      hideDone: 'Hide checked items',
+      showDone: 'Show checked items',
+      doneHidden: n => `${n} hidden`,
       deleteSectionWith: (text, what) => `Delete section “${text}” and its ${T.and(what)}?`,
       expand: text => `Expand section ${text}`,
       collapse: text => `Collapse section ${text}`,
@@ -431,7 +448,11 @@
       badLink: 'Ссылка на список недействительна.',
       move: text => `Переместить «${text}» (стрелками вверх и вниз)`,
       deleteItem: text => `Удалить пункт «${text}»`,
-      deleteSection: text => `Удалить раздел «${text}»`,
+      deleteSection: 'Удалить раздел',
+      sectionMenu: text => `Ещё для раздела «${text}»`,
+      hideDone: 'Скрыть отмеченные',
+      showDone: 'Показать отмеченные',
+      doneHidden: n => `скрыто: ${n}`,
       deleteSectionWith: (text, what) => `Удалить раздел «${text}» и всё, что в нём: ${what.join(', ')}?`,
       expand: text => `Развернуть раздел «${text}»`,
       collapse: text => `Свернуть раздел «${text}»`,
@@ -555,12 +576,14 @@
     let section = null;
     for (const item of items) {
       if (item.header) section = item;
-      if (item.header || !collapsed.has(section?.id)) rows.push(item.header ? sectionRow(item) : itemRow(item));
+      if (item.header) rows.push(sectionRow(item));
+      else if (!hiddenIn(section, item)) rows.push(itemRow(item));
       if (item.header && adding === item.id) rows.push(itemEntry());
     }
     if (editing === 'new') rows.push(sectionRow({ id: 'new', text: '', header: true }));
     ul.replaceChildren(...rows);
     if (refocus) ul.querySelector(refocus)?.focus();
+    if (menuFor && !items.some(i => i.id === menuFor)) closeMenu();
     if (editing) {
       const input = ul.querySelector('.section-input');
       input?.focus();
@@ -609,24 +632,59 @@
         if (!rest[to].header) return; // items above the first section stay above it
       }
       if (item.header && step > 0) while (to < rest.length && !rest[to].header) to++;
+      // An item steps over checked items hidden from view.
+      const hid = j => rest[j].done && hideDone.has(sectionOf(rest, j)?.id);
+      if (!item.header) while (step < 0 ? to > 0 && hid(to) : to < rest.length && hid(to - 1)) to += step;
       moveBlock(item.id, to);
     };
     return grip;
   }
 
   function deleteButton(item) {
-    // While the section is being renamed, pressing × mustn't blur the field: that
-    // would redraw the row and lose the click.
-    const keep = e => { if (editing === item.id) e.preventDefault(); };
-    return button({ textContent: '×', disabled: !!item.saving, onpointerdown: keep, onmousedown: keep,
-      'aria-label': (item.header ? T.deleteSection : T.deleteItem)(item.text), onclick: () => {
-        if (editing === item.id) { editing = null; render(); poll(); }
-        // A section goes with its items, so one with items asks first.
-        const n = item.header ? block(item.id).length - 1 : 0, b = item.bills?.length || 0;
-        const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean);
-        if (what.length) confirmThen(T.deleteSectionWith(item.text, what), () => remove(item));
-        else remove(item);
-      } });
+    return button({ textContent: '×', disabled: !!item.saving, 'aria-label': T.deleteItem(item.text),
+                    onclick: () => remove(item) });
+  }
+
+  // A section goes with its items, so one with items or bills asks first.
+  function deleteSection(item) {
+    const n = block(item.id).length - 1, b = item.bills?.length || 0;
+    const what = [n && plural(n, 'item'), b && plural(b, 'bill')].filter(Boolean);
+    if (what.length) confirmThen(T.deleteSectionWith(item.text, what), () => remove(item));
+    else remove(item);
+  }
+
+  // A section's menu (⋮): hiding its checked items, and deleting it. One menu, on top of
+  // the page and placed under its button (or over it, near the bottom of the screen).
+  function openMenu(item, anchor) {
+    const same = menuFor === item.id;
+    closeMenu();
+    if (same) return;
+    menuFor = item.id;
+    const menu = $('section-menu'), r = anchor.getBoundingClientRect();
+    $('hide-done').textContent = hideDone.has(item.id) ? T.showDone : T.hideDone;
+    menu.hidden = false;
+    anchor.setAttribute('aria-expanded', true);
+    const below = r.bottom + menu.offsetHeight + 8 < innerHeight;
+    menu.style.top = (below ? r.bottom + 4 : r.top - menu.offsetHeight - 4) + 'px';
+    menu.style.right = (document.documentElement.clientWidth - r.right) + 'px';
+    menu.querySelector('button').focus();
+  }
+
+  function closeMenu(refocus) {
+    if (!menuFor) return;
+    const id = menuFor;
+    menuFor = null;
+    $('section-menu').hidden = true;
+    const anchor = $('list').querySelector(`li[data-id="${id}"] .more`);
+    anchor?.setAttribute('aria-expanded', false);
+    if (refocus) anchor?.focus();
+  }
+
+  // Runs a menu choice on its section, found again: a poll may have changed the list.
+  function fromMenu(action) {
+    const item = items.find(i => i.id === menuFor);
+    closeMenu(true);
+    if (item) action(item); else toast(T.sectionGone);
   }
 
   // A header row: its name, or a field while it's being named.
@@ -647,7 +705,6 @@
         } });
       if (item.id === 'new') grip.disabled = true;
       li.append(grip, input);
-      if (item.id !== 'new') li.append(deleteButton(item));
       return li;
     }
     // Tapping the name collapses or expands the section; the pencil renames it.
@@ -657,7 +714,8 @@
       innerHTML: '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" ' +
         'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>' },
       el('span', { className: 'name', textContent: item.text }));
-    if (shut && n) label.append(el('span', { className: 'count', textContent: plural(n, 'item') }));
+    const off = !shut && hideDone.has(item.id) && block(item.id).filter(i => i.done).length;
+    if (shut && n || off) label.append(el('span', { className: 'count', textContent: off ? T.doneHidden(off) : plural(n, 'item') }));
     li.append(grip, label,
       button({ className: 'edit', textContent: '✎', disabled: saving, 'aria-label': T.renameSection(item.text),
                onclick: () => startEdit(item.id) }),
@@ -666,7 +724,12 @@
     const bills = item.bills || [];
     if (bills.length || canScan) li.append(billsButton(item));
     li.append(button({ className: 'add-amount', textContent: '+€', disabled: saving, 'aria-label': T.addAmountTo(item.text),
-                       onclick: () => startEnter(item.id) }), deleteButton(item));
+                       onclick: () => startEnter(item.id) }));
+    const more = button({ className: 'more', disabled: saving, 'aria-label': T.sectionMenu(item.text), 'aria-haspopup': 'menu',
+      'aria-expanded': menuFor === item.id, innerHTML: '<svg width="4" height="16" viewBox="0 0 4 16" fill="currentColor" ' +
+        'aria-hidden="true"><circle cx="2" cy="2" r="1.6"/><circle cx="2" cy="8" r="1.6"/><circle cx="2" cy="14" r="1.6"/></svg>' });
+    more.onclick = () => openMenu(item, more);
+    li.append(more);
     // The controls get a line of their own, with the bills below it.
     li.append(el('div', { className: 'head' }, ...li.childNodes));
     const open = billsOpen === item.id && bills.length;
@@ -1036,20 +1099,26 @@
            () => api('POST', `/lists/${listId}/items/delete`, { ids }));
   }
 
-  // Collapsed sections are a view setting: kept per list on this device, not
-  // shared with others.
-  function loadCollapsed() {
-    try { collapsed = new Set(JSON.parse(localStorage.getItem('collapsed:' + listId)) || []); } catch { collapsed = new Set(); }
+  // Collapsed sections, and sections with their checked items hidden, are view
+  // settings: kept per list on this device, not shared with others.
+  const loadIds = key => { try { return new Set(JSON.parse(localStorage.getItem(key + listId)) || []); } catch { return new Set(); } };
+  function loadView() {
+    collapsed = loadIds('collapsed:');
+    hideDone = loadIds('hideDone:');
   }
 
-  function setCollapsed(id, shut) {
-    if (shut === collapsed.has(id)) return;
-    if (shut) collapsed.add(id); else collapsed.delete(id);
+  function setView(ids, key, id, on) {
+    if (on === ids.has(id)) return;
+    if (on) ids.add(id); else ids.delete(id);
     // Forget sections that are gone.
-    const ids = [...collapsed].filter(c => items.some(i => i.header && i.id === c));
-    try { localStorage.setItem('collapsed:' + listId, JSON.stringify(ids)); } catch {}
+    const keep = [...ids].filter(c => items.some(i => i.header && i.id === c));
+    try { localStorage.setItem(key + listId, JSON.stringify(keep)); } catch {}
     render();
   }
+  const setCollapsed = (id, shut) => setView(collapsed, 'collapsed:', id, shut);
+  const setHideDone = (id, hide) => setView(hideDone, 'hideDone:', id, hide);
+  // An item out of sight: in a collapsed section, or checked in one that hides those.
+  const hiddenIn = (section, item) => !item.header && (collapsed.has(section?.id) || item.done && hideDone.has(section?.id));
 
   // The section an item at index i of list is in, if any.
   function sectionOf(list, i) {
@@ -1347,7 +1416,7 @@
     if (id === listId) return;
     listId = id;
     try { sessionStorage.setItem('listId', listId); } catch {}
-    loadCollapsed();
+    loadView();
     epoch++;
     version = null;
     items = [];
@@ -1537,7 +1606,7 @@
       else await recentsLoaded;
     }
     listId = resolveListId();
-    loadCollapsed();
+    loadView();
     if (!listId) return fatal(T.badLink);
     $('share').onclick = share;
     $('rename').onclick = startRename;
@@ -1558,9 +1627,23 @@
     for (const help of document.querySelectorAll('.help'))
       help.onclick = () => tg.openLink(LANG === 'ru' ? HELP + '/blob/master/README.ru.md' : HELP + '#usage');
     tg.BackButton?.onClick(closeLists);
+    $('hide-done').onclick = () => fromMenu(item => setHideDone(item.id, !hideDone.has(item.id)));
+    $('delete-section').onclick = () => fromMenu(deleteSection);
+    // The menu closes on a tap elsewhere (its own button toggles it) and when the page moves.
+    document.addEventListener('pointerdown', e => {
+      if (menuFor && !e.target.closest('#section-menu, .more')) closeMenu();
+    });
+    addEventListener('scroll', () => closeMenu(), true);
+    addEventListener('resize', () => closeMenu());
+    $('section-menu').onkeydown = e => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[e.key], all = [...$('section-menu').children];
+      if (step) { e.preventDefault(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); }
+      if (e.key === 'Tab') closeMenu();
+    };
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
-      if (!$('bill-dialog').hidden) closeBillDialog();
+      if (menuFor) closeMenu(true);
+      else if (!$('bill-dialog').hidden) closeBillDialog();
       else closeLists(); // the dictation dialog closes itself
     });
     $('bill-form').onsubmit = e => { e.preventDefault(); addBillSection(); };

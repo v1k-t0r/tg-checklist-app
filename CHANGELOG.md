@@ -3,6 +3,12 @@
 What changed in each version, for the people who use the app. Each section becomes the
 notes of that version's GitHub release.
 
+## 1.12.0
+
+- Each section has a ⋮ menu in place of its × button. Delete the section from there, or hide
+  its checked items: the header then says how many are hidden, and Show checked items brings
+  them back. What you hide is kept on your device and isn't hidden for anyone else.
+
 ## 1.11.3
 
 - Right after an update, the dictation window could show its old look, with a plain white
